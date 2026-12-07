@@ -41,6 +41,32 @@ nx_qwen4=${EDGE0_QWEN4_NX_HOME:-"$HOME/.local/share/edge0-nx-qwen4"}
 默认在第一个框结束后停止生成。服务保持模型加载，每次请求重新编码该请求的图片。
 按 Ctrl+C 结束服务。
 
+## 常驻 bbox HTTP 服务
+
+构建和打包完成后，在 NX 上运行安装脚本。运行该服务前结束手动启动的 `serve.sh`，后端使用回环端口 18096。
+
+```bash
+deploy/orin-nx/qwen4/install-service.sh
+curl --fail http://127.0.0.1:18080/health
+curl --fail -H 'Content-Type: image/jpeg' --data-binary @./image.jpg \
+    'http://127.0.0.1:18080/v1/bbox?target=dog'
+```
+
+`POST /v1/bbox` 接收一张 JPEG、PNG 或 WebP，`target` 是 URL 编码后的目标名称。
+`bbox` 返回原图显示方向像素坐标。返回 `[]` 表示模型报告没有目标，HTTP 422 表示模型输出没有可解析框。
+服务同时处理一个推理请求。模型启动中时 `GET /health` 返回 HTTP 503。
+用户服务随登录启动，需要设备开机即启动时可执行 `loginctl enable-linger "$USER"`。
+
+可在 `~/.config/edge0-nx-qwen4/server.env` 设置 `EDGE0_BBOX_PORT`、`EDGE0_BBOX_HOST`
+和 `EDGE0_BBOX_API_KEY`。绑定局域网地址时设置 API 密钥，请求携带
+`Authorization: Bearer <key>`，修改后重启用户服务。
+
+```bash
+systemctl --user status edge0-qwen4-bbox
+journalctl --user -u edge0-qwen4-bbox -f
+systemctl --user stop edge0-qwen4-bbox
+```
+
 ## NX 实测结果
 
 | 负载 | 吞吐或耗时 |

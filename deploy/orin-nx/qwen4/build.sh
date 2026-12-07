@@ -79,4 +79,4 @@ for variant, budget in (("vision-runtime", 300), ("vision-runtime-128", 128)):
     cfg["log"] = "${MODEL_DIR}/../edge0-vision" + suffix + "-engine.log"
     (runtime / config).write_text(json.dumps(cfg, indent=2) + "\n")
 PY
-install -m 0755 "$here"/{serve.sh,bbox-infer.py,bench-bbox.py,bench-fresh-pipeline.py,bench-nx.py,bench-vision-matrix.py} "$state/"
+install -m 0755 "$here"/{serve.sh,bbox-infer.py,bbox-server.py,install-service.sh,bench-bbox.py,bench-fresh-pipeline.py,bench-nx.py,bench-vision-matrix.py} "$state/"

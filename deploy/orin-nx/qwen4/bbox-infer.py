@@ -50,7 +50,7 @@ def parse_first_box(raw, finish_reason, early_stop):
     return [box]
 
 
-def infer(image, target, endpoint, long_edge, early_stop=True):
+def infer_image(image, target, endpoint, long_edge, early_stop=True):
     started = time.monotonic()
     uri, original, resized = prepare(image, long_edge)
     preprocess = time.monotonic() - started
@@ -76,12 +76,16 @@ def infer(image, target, endpoint, long_edge, early_stop=True):
         [round(v * d / 1000) for v, d in zip(box, original * 2)] for box in boxes
     ]
     return {
-        "image": Path(image).name, "target": target, "original_size": original,
+        "target": target, "original_size": original,
         "input_size": resized, "bbox": pixels, "bbox_normalized": boxes,
         "finish_reason": finish, "raw": raw, "usage": response["usage"],
         "preprocess_ms": round(preprocess * 1000, 2),
         "end_to_end_ms": round((time.monotonic() - started) * 1000, 2),
     }
+
+
+def infer(image, target, endpoint, long_edge, early_stop=True):
+    return {"image": Path(image).name, **infer_image(image, target, endpoint, long_edge, early_stop)}
 
 
 def main():
