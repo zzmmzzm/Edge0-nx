@@ -1,0 +1,1708 @@
+{
+  "model": "edge0-35b-qwen4",
+  "device": "Jetson Orin NX",
+  "test": "Six distinct COCO val2017 images per profile, single image per request, local HTTP",
+  "selected_profile": "gpu",
+  "boot_unchanged": true,
+  "results": [
+    {
+      "profile": "baseline",
+      "long_edge": 448,
+      "positive_count": 5,
+      "iou_50_hits": 5,
+      "mean_iou": 0.93368,
+      "negative_correct": true,
+      "preprocess_ms_median": 15.4,
+      "vision_ms_median": 5842.07,
+      "prefill_ms_median": 14128,
+      "decode_ms_median": 2431,
+      "decode_tokens_median": 43,
+      "end_to_end_ms_median": 23232.63
+    },
+    {
+      "profile": "cpu",
+      "long_edge": 448,
+      "positive_count": 5,
+      "iou_50_hits": 5,
+      "mean_iou": 0.93289,
+      "negative_correct": false,
+      "preprocess_ms_median": 14.9,
+      "vision_ms_median": 6042.53,
+      "prefill_ms_median": 4825,
+      "decode_ms_median": 1815,
+      "decode_tokens_median": 32,
+      "end_to_end_ms_median": 13161.55
+    },
+    {
+      "profile": "gpu",
+      "long_edge": 448,
+      "positive_count": 5,
+      "iou_50_hits": 5,
+      "mean_iou": 0.93296,
+      "negative_correct": true,
+      "preprocess_ms_median": 14.6,
+      "vision_ms_median": 160.19,
+      "prefill_ms_median": 3681,
+      "decode_ms_median": 1753,
+      "decode_tokens_median": 32,
+      "end_to_end_ms_median": 5606.74
+    },
+    {
+      "profile": "gpu-320",
+      "long_edge": 320,
+      "positive_count": 5,
+      "iou_50_hits": 5,
+      "mean_iou": 0.9175,
+      "negative_correct": true,
+      "preprocess_ms_median": 13.47,
+      "vision_ms_median": 74.43,
+      "prefill_ms_median": 3288,
+      "decode_ms_median": 1764,
+      "decode_tokens_median": 32,
+      "end_to_end_ms_median": 5355.81
+    }
+  ],
+  "samples": {
+    "baseline": [
+      {
+        "image_id": 357459,
+        "target": "狗",
+        "size": [
+          640,
+          427
+        ],
+        "file": "000000357459.jpg",
+        "ground_truth": [
+          418.84375,
+          231.59250585480095,
+          728.9375,
+          905.6206088992974
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000357459.jpg",
+        "flickr_url": "https://farm3.staticflickr.com/2287/1950330325_e61072aa97_z.jpg",
+        "image": "000000357459.jpg",
+        "original_size": [
+          640,
+          427
+        ],
+        "input_size": [
+          448,
+          299
+        ],
+        "bbox": [
+          [
+            268,
+            97,
+            464,
+            389
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            419,
+            228,
+            725,
+            912
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [419, 228, 725, 912], \"label\": \"狗\"}\n]\n```",
+        "usage": {
+          "prompt_tokens": 218,
+          "completion_tokens": 43,
+          "total_tokens": 261,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 61.15,
+        "end_to_end_ms": 23232.63,
+        "profile": "baseline",
+        "early_stop": false,
+        "gpu_vision": false,
+        "prefill_chunk": 32,
+        "vision_tokens": 126,
+        "vision_ms": 5099.61,
+        "prefill_ms": 15307,
+        "decode_tokens": 43,
+        "decode_ms": 2742,
+        "iou": 0.9725992053059765,
+        "negative_correct": null
+      },
+      {
+        "image_id": 109055,
+        "target": "猫",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000109055.jpg",
+        "ground_truth": [
+          200.0,
+          190.75,
+          733.875,
+          928.375
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000109055.jpg",
+        "flickr_url": "https://farm1.staticflickr.com/21/37248397_dbe284ca85_z.jpg",
+        "image": "000000109055.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          448,
+          336
+        ],
+        "bbox": [
+          [
+            127,
+            97,
+            494,
+            436
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            198,
+            202,
+            772,
+            909
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [198, 202, 772, 909], \"label\": \"猫\"}\n]\n```",
+        "usage": {
+          "prompt_tokens": 246,
+          "completion_tokens": 43,
+          "total_tokens": 289,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 15.4,
+        "end_to_end_ms": 23706.03,
+        "profile": "baseline",
+        "early_stop": false,
+        "gpu_vision": false,
+        "prefill_chunk": 32,
+        "vision_tokens": 154,
+        "vision_ms": 6573.68,
+        "prefill_ms": 14671,
+        "decode_tokens": 43,
+        "decode_ms": 2431,
+        "iou": 0.8940746215951465,
+        "negative_correct": null
+      },
+      {
+        "image_id": 203294,
+        "target": "公交车",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000203294.jpg",
+        "ground_truth": [
+          234.265625,
+          229.77083333333334,
+          844.3750000000002,
+          715.1666666666667
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000203294.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8398/8686137020_2ca292f1dd_z.jpg",
+        "image": "000000203294.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          448,
+          336
+        ],
+        "bbox": [
+          [
+            145,
+            111,
+            548,
+            338
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            227,
+            232,
+            856,
+            704
+          ]
+        ],
+        "finish_reason": "length",
+        "raw": "[{\"bbox_2d\": [227, 232, 856, 704], \"label\": \"公交车\"}]\n[{\"bbox_2d\": [41, 438, 137, 684], \"label\": \"人\"}, {\"bbox_2d\": [192, 450, 243, 638], \"label\":",
+        "usage": {
+          "prompt_tokens": 246,
+          "completion_tokens": 96,
+          "total_tokens": 342,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 16.0,
+        "end_to_end_ms": 26245.62,
+        "profile": "baseline",
+        "early_stop": false,
+        "gpu_vision": false,
+        "prefill_chunk": 32,
+        "vision_tokens": 154,
+        "vision_ms": 6534.58,
+        "prefill_ms": 14128,
+        "decode_tokens": 96,
+        "decode_ms": 5554,
+        "iou": 0.9439807029153698,
+        "negative_correct": null
+      },
+      {
+        "image_id": 224051,
+        "target": "自行车",
+        "size": [
+          640,
+          428
+        ],
+        "file": "000000224051.jpg",
+        "ground_truth": [
+          544.9375,
+          174.81308411214954,
+          788.3125,
+          847.4299065420561
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000224051.jpg",
+        "flickr_url": "https://farm6.staticflickr.com/5067/5661709113_b97be0cde2_z.jpg",
+        "image": "000000224051.jpg",
+        "original_size": [
+          640,
+          428
+        ],
+        "input_size": [
+          448,
+          300
+        ],
+        "bbox": [
+          [
+            344,
+            78,
+            496,
+            361
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            537,
+            183,
+            775,
+            843
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [537, 183, 775, 843], \"label\": \"自行车\"}\n]\n```",
+        "usage": {
+          "prompt_tokens": 218,
+          "completion_tokens": 43,
+          "total_tokens": 261,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 13.23,
+        "end_to_end_ms": 19707.81,
+        "profile": "baseline",
+        "early_stop": false,
+        "gpu_vision": false,
+        "prefill_chunk": 32,
+        "vision_tokens": 126,
+        "vision_ms": 5098.74,
+        "prefill_ms": 12219,
+        "decode_tokens": 43,
+        "decode_ms": 2366,
+        "iou": 0.8988046881418129,
+        "negative_correct": null
+      },
+      {
+        "image_id": 383289,
+        "target": "人",
+        "size": [
+          640,
+          444
+        ],
+        "file": "000000383289.jpg",
+        "ground_truth": [
+          505.109375,
+          85.38288288288288,
+          834.0625,
+          777.5225225225225
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000383289.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8038/7905622718_dde8336e49_z.jpg",
+        "image": "000000383289.jpg",
+        "original_size": [
+          640,
+          444
+        ],
+        "input_size": [
+          448,
+          311
+        ],
+        "bbox": [
+          [
+            321,
+            42,
+            533,
+            341
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            502,
+            95,
+            833,
+            767
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [502, 95, 833, 767], \"label\": \"目标的人\"}\n]\n```",
+        "usage": {
+          "prompt_tokens": 232,
+          "completion_tokens": 43,
+          "total_tokens": 275,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.07,
+        "end_to_end_ms": 21711.64,
+        "profile": "baseline",
+        "early_stop": false,
+        "gpu_vision": false,
+        "prefill_chunk": 32,
+        "vision_tokens": 140,
+        "vision_ms": 5842.07,
+        "prefill_ms": 13442,
+        "decode_tokens": 43,
+        "decode_ms": 2402,
+        "iou": 0.9589656766837695,
+        "negative_correct": null
+      },
+      {
+        "image_id": 231169,
+        "target": "猫",
+        "size": [
+          640,
+          454
+        ],
+        "file": "000000231169.jpg",
+        "ground_truth": null,
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000231169.jpg",
+        "flickr_url": "https://farm8.staticflickr.com/7425/8725631819_3042a7895b_z.jpg",
+        "image": "000000231169.jpg",
+        "original_size": [
+          640,
+          454
+        ],
+        "input_size": [
+          448,
+          318
+        ],
+        "bbox": [],
+        "bbox_normalized": [],
+        "finish_reason": "stop",
+        "raw": "```json\n[]\n```",
+        "usage": {
+          "prompt_tokens": 232,
+          "completion_tokens": 7,
+          "total_tokens": 239,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.18,
+        "end_to_end_ms": 19345.15,
+        "profile": "baseline",
+        "early_stop": false,
+        "gpu_vision": false,
+        "prefill_chunk": 32,
+        "vision_tokens": 140,
+        "vision_ms": 5803.98,
+        "prefill_ms": 13076,
+        "decode_tokens": 7,
+        "decode_ms": 438,
+        "iou": null,
+        "negative_correct": true
+      }
+    ],
+    "cpu": [
+      {
+        "image_id": 357459,
+        "target": "狗",
+        "size": [
+          640,
+          427
+        ],
+        "file": "000000357459.jpg",
+        "ground_truth": [
+          418.84375,
+          231.59250585480095,
+          728.9375,
+          905.6206088992974
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000357459.jpg",
+        "flickr_url": "https://farm3.staticflickr.com/2287/1950330325_e61072aa97_z.jpg",
+        "image": "000000357459.jpg",
+        "original_size": [
+          640,
+          427
+        ],
+        "input_size": [
+          448,
+          299
+        ],
+        "bbox": [
+          [
+            268,
+            97,
+            465,
+            389
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            419,
+            226,
+            726,
+            912
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [419, 226, 726, 912",
+        "usage": {
+          "prompt_tokens": 218,
+          "completion_tokens": 32,
+          "total_tokens": 250,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 27.69,
+        "end_to_end_ms": 15611.57,
+        "profile": "cpu",
+        "early_stop": true,
+        "gpu_vision": false,
+        "prefill_chunk": 256,
+        "vision_tokens": 126,
+        "vision_ms": 5212.2,
+        "prefill_ms": 7901,
+        "decode_tokens": 32,
+        "decode_ms": 2444,
+        "iou": 0.9729149436692985,
+        "negative_correct": null
+      },
+      {
+        "image_id": 109055,
+        "target": "猫",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000109055.jpg",
+        "ground_truth": [
+          200.0,
+          190.75,
+          733.875,
+          928.375
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000109055.jpg",
+        "flickr_url": "https://farm1.staticflickr.com/21/37248397_dbe284ca85_z.jpg",
+        "image": "000000109055.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          448,
+          336
+        ],
+        "bbox": [
+          [
+            125,
+            97,
+            496,
+            435
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            196,
+            202,
+            775,
+            906
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[{\"bbox_2d\": [196, 202, 775, 906",
+        "usage": {
+          "prompt_tokens": 246,
+          "completion_tokens": 30,
+          "total_tokens": 276,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.9,
+        "end_to_end_ms": 14380.21,
+        "profile": "cpu",
+        "early_stop": true,
+        "gpu_vision": false,
+        "prefill_chunk": 256,
+        "vision_tokens": 154,
+        "vision_ms": 6834.72,
+        "prefill_ms": 5699,
+        "decode_tokens": 31,
+        "decode_ms": 1815,
+        "iou": 0.8831688477185412,
+        "negative_correct": null
+      },
+      {
+        "image_id": 203294,
+        "target": "公交车",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000203294.jpg",
+        "ground_truth": [
+          234.265625,
+          229.77083333333334,
+          844.3750000000002,
+          715.1666666666667
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000203294.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8398/8686137020_2ca292f1dd_z.jpg",
+        "image": "000000203294.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          448,
+          336
+        ],
+        "bbox": [
+          [
+            146,
+            111,
+            547,
+            339
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            228,
+            232,
+            855,
+            707
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "\":[{\"bbox_2d\": [228, 232, 855, 707",
+        "usage": {
+          "prompt_tokens": 246,
+          "completion_tokens": 26,
+          "total_tokens": 272,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 15.69,
+        "end_to_end_ms": 13161.55,
+        "profile": "cpu",
+        "early_stop": true,
+        "gpu_vision": false,
+        "prefill_chunk": 256,
+        "vision_tokens": 154,
+        "vision_ms": 6832.57,
+        "prefill_ms": 4825,
+        "decode_tokens": 26,
+        "decode_ms": 1474,
+        "iou": 0.9527706354295565,
+        "negative_correct": null
+      },
+      {
+        "image_id": 224051,
+        "target": "自行车",
+        "size": [
+          640,
+          428
+        ],
+        "file": "000000224051.jpg",
+        "ground_truth": [
+          544.9375,
+          174.81308411214954,
+          788.3125,
+          847.4299065420561
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000224051.jpg",
+        "flickr_url": "https://farm6.staticflickr.com/5067/5661709113_b97be0cde2_z.jpg",
+        "image": "000000224051.jpg",
+        "original_size": [
+          640,
+          428
+        ],
+        "input_size": [
+          448,
+          300
+        ],
+        "bbox": [
+          [
+            344,
+            78,
+            496,
+            360
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            537,
+            183,
+            775,
+            840
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [537, 183, 775, 840",
+        "usage": {
+          "prompt_tokens": 218,
+          "completion_tokens": 32,
+          "total_tokens": 250,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.62,
+        "end_to_end_ms": 11013.16,
+        "profile": "cpu",
+        "early_stop": true,
+        "gpu_vision": false,
+        "prefill_chunk": 256,
+        "vision_tokens": 126,
+        "vision_ms": 5218.88,
+        "prefill_ms": 3943,
+        "decode_tokens": 33,
+        "decode_ms": 1825,
+        "iou": 0.8948453452313697,
+        "negative_correct": null
+      },
+      {
+        "image_id": 383289,
+        "target": "人",
+        "size": [
+          640,
+          444
+        ],
+        "file": "000000383289.jpg",
+        "ground_truth": [
+          505.109375,
+          85.38288288288288,
+          834.0625,
+          777.5225225225225
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000383289.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8038/7905622718_dde8336e49_z.jpg",
+        "image": "000000383289.jpg",
+        "original_size": [
+          640,
+          444
+        ],
+        "input_size": [
+          448,
+          311
+        ],
+        "bbox": [
+          [
+            323,
+            42,
+            534,
+            338
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            505,
+            95,
+            835,
+            762
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [505, 95, 835, 762",
+        "usage": {
+          "prompt_tokens": 232,
+          "completion_tokens": 31,
+          "total_tokens": 263,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.19,
+        "end_to_end_ms": 11688.28,
+        "profile": "cpu",
+        "early_stop": true,
+        "gpu_vision": false,
+        "prefill_chunk": 256,
+        "vision_tokens": 140,
+        "vision_ms": 6042.53,
+        "prefill_ms": 3869,
+        "decode_tokens": 32,
+        "decode_ms": 1750,
+        "iou": 0.960731946967581,
+        "negative_correct": null
+      },
+      {
+        "image_id": 231169,
+        "target": "猫",
+        "size": [
+          640,
+          454
+        ],
+        "file": "000000231169.jpg",
+        "ground_truth": null,
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000231169.jpg",
+        "flickr_url": "https://farm8.staticflickr.com/7425/8725631819_3042a7895b_z.jpg",
+        "image": "000000231169.jpg",
+        "original_size": [
+          640,
+          454
+        ],
+        "input_size": [
+          448,
+          318
+        ],
+        "bbox": [
+          [
+            0,
+            0,
+            640,
+            454
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            0,
+            0,
+            1000,
+            1000
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [0, 0, 1000, 1000",
+        "usage": {
+          "prompt_tokens": 232,
+          "completion_tokens": 30,
+          "total_tokens": 262,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.44,
+        "end_to_end_ms": 11401.85,
+        "profile": "cpu",
+        "early_stop": true,
+        "gpu_vision": false,
+        "prefill_chunk": 256,
+        "vision_tokens": 140,
+        "vision_ms": 6035.59,
+        "prefill_ms": 3669,
+        "decode_tokens": 30,
+        "decode_ms": 1669,
+        "iou": null,
+        "negative_correct": false
+      }
+    ],
+    "gpu": [
+      {
+        "image_id": 357459,
+        "target": "狗",
+        "size": [
+          640,
+          427
+        ],
+        "file": "000000357459.jpg",
+        "ground_truth": [
+          418.84375,
+          231.59250585480095,
+          728.9375,
+          905.6206088992974
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000357459.jpg",
+        "flickr_url": "https://farm3.staticflickr.com/2287/1950330325_e61072aa97_z.jpg",
+        "image": "000000357459.jpg",
+        "original_size": [
+          640,
+          427
+        ],
+        "input_size": [
+          448,
+          299
+        ],
+        "bbox": [
+          [
+            268,
+            97,
+            465,
+            391
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            419,
+            226,
+            726,
+            915
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [419, 226, 726, 915",
+        "usage": {
+          "prompt_tokens": 218,
+          "completion_tokens": 32,
+          "total_tokens": 250,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 34.31,
+        "end_to_end_ms": 7835.4,
+        "profile": "gpu",
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 126,
+        "vision_ms": 194.05,
+        "prefill_ms": 5714,
+        "decode_tokens": 32,
+        "decode_ms": 1866,
+        "iou": 0.9687200937017464,
+        "negative_correct": null
+      },
+      {
+        "image_id": 109055,
+        "target": "猫",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000109055.jpg",
+        "ground_truth": [
+          200.0,
+          190.75,
+          733.875,
+          928.375
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000109055.jpg",
+        "flickr_url": "https://farm1.staticflickr.com/21/37248397_dbe284ca85_z.jpg",
+        "image": "000000109055.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          448,
+          336
+        ],
+        "bbox": [
+          [
+            127,
+            97,
+            496,
+            435
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            199,
+            202,
+            775,
+            906
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [199, 202, 775, 906",
+        "usage": {
+          "prompt_tokens": 246,
+          "completion_tokens": 32,
+          "total_tokens": 278,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 14.6,
+        "end_to_end_ms": 5754.53,
+        "profile": "gpu",
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 154,
+        "vision_ms": 161.08,
+        "prefill_ms": 3794,
+        "decode_tokens": 32,
+        "decode_ms": 1768,
+        "iou": 0.8875736845901955,
+        "negative_correct": null
+      },
+      {
+        "image_id": 203294,
+        "target": "公交车",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000203294.jpg",
+        "ground_truth": [
+          234.265625,
+          229.77083333333334,
+          844.3750000000002,
+          715.1666666666667
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000203294.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8398/8686137020_2ca292f1dd_z.jpg",
+        "image": "000000203294.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          448,
+          336
+        ],
+        "bbox": [
+          [
+            144,
+            111,
+            547,
+            338
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            225,
+            231,
+            854,
+            704
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [225, 231, 854, 704",
+        "usage": {
+          "prompt_tokens": 246,
+          "completion_tokens": 32,
+          "total_tokens": 278,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 15.01,
+        "end_to_end_ms": 5576.72,
+        "profile": "gpu",
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 154,
+        "vision_ms": 160.19,
+        "prefill_ms": 3646,
+        "decode_tokens": 32,
+        "decode_ms": 1740,
+        "iou": 0.945922086652041,
+        "negative_correct": null
+      },
+      {
+        "image_id": 224051,
+        "target": "自行车",
+        "size": [
+          640,
+          428
+        ],
+        "file": "000000224051.jpg",
+        "ground_truth": [
+          544.9375,
+          174.81308411214954,
+          788.3125,
+          847.4299065420561
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000224051.jpg",
+        "flickr_url": "https://farm6.staticflickr.com/5067/5661709113_b97be0cde2_z.jpg",
+        "image": "000000224051.jpg",
+        "original_size": [
+          640,
+          428
+        ],
+        "input_size": [
+          448,
+          300
+        ],
+        "bbox": [
+          [
+            345,
+            78,
+            496,
+            360
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            539,
+            183,
+            775,
+            840
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [539, 183, 775, 840",
+        "usage": {
+          "prompt_tokens": 218,
+          "completion_tokens": 32,
+          "total_tokens": 250,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 12.23,
+        "end_to_end_ms": 5318.7,
+        "profile": "gpu",
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 126,
+        "vision_ms": 121.39,
+        "prefill_ms": 3437,
+        "decode_tokens": 32,
+        "decode_ms": 1735,
+        "iou": 0.9018610576528735,
+        "negative_correct": null
+      },
+      {
+        "image_id": 383289,
+        "target": "人",
+        "size": [
+          640,
+          444
+        ],
+        "file": "000000383289.jpg",
+        "ground_truth": [
+          505.109375,
+          85.38288288288288,
+          834.0625,
+          777.5225225225225
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000383289.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8038/7905622718_dde8336e49_z.jpg",
+        "image": "000000383289.jpg",
+        "original_size": [
+          640,
+          444
+        ],
+        "input_size": [
+          448,
+          311
+        ],
+        "bbox": [
+          [
+            323,
+            42,
+            534,
+            338
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            505,
+            95,
+            835,
+            762
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [505, 95, 835, 762",
+        "usage": {
+          "prompt_tokens": 232,
+          "completion_tokens": 31,
+          "total_tokens": 263,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 13.32,
+        "end_to_end_ms": 5606.74,
+        "profile": "gpu",
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 140,
+        "vision_ms": 146.08,
+        "prefill_ms": 3681,
+        "decode_tokens": 32,
+        "decode_ms": 1753,
+        "iou": 0.960731946967581,
+        "negative_correct": null
+      },
+      {
+        "image_id": 231169,
+        "target": "猫",
+        "size": [
+          640,
+          454
+        ],
+        "file": "000000231169.jpg",
+        "ground_truth": null,
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000231169.jpg",
+        "flickr_url": "https://farm8.staticflickr.com/7425/8725631819_3042a7895b_z.jpg",
+        "image": "000000231169.jpg",
+        "original_size": [
+          640,
+          454
+        ],
+        "input_size": [
+          448,
+          318
+        ],
+        "bbox": [],
+        "bbox_normalized": [],
+        "finish_reason": "stop",
+        "raw": "```json\n[",
+        "usage": {
+          "prompt_tokens": 232,
+          "completion_tokens": 4,
+          "total_tokens": 236,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 13.76,
+        "end_to_end_ms": 3907.92,
+        "profile": "gpu",
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 140,
+        "vision_ms": 146.62,
+        "prefill_ms": 3507,
+        "decode_tokens": 4,
+        "decode_ms": 226,
+        "iou": null,
+        "negative_correct": true
+      }
+    ],
+    "gpu-320": [
+      {
+        "image_id": 357459,
+        "target": "狗",
+        "size": [
+          640,
+          427
+        ],
+        "file": "000000357459.jpg",
+        "ground_truth": [
+          418.84375,
+          231.59250585480095,
+          728.9375,
+          905.6206088992974
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000357459.jpg",
+        "flickr_url": "https://farm3.staticflickr.com/2287/1950330325_e61072aa97_z.jpg",
+        "image": "000000357459.jpg",
+        "original_size": [
+          640,
+          427
+        ],
+        "input_size": [
+          320,
+          214
+        ],
+        "bbox": [
+          [
+            268,
+            110,
+            468,
+            386
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            419,
+            257,
+            731,
+            903
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [419, 257, 731, 903",
+        "usage": {
+          "prompt_tokens": 162,
+          "completion_tokens": 32,
+          "total_tokens": 194,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 57.69,
+        "end_to_end_ms": 9573.67,
+        "profile": "gpu-320",
+        "input_long_edge": 320,
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 70,
+        "vision_ms": 120.71,
+        "prefill_ms": 7294,
+        "decode_tokens": 32,
+        "decode_ms": 2082,
+        "iou": 0.9518662821775844,
+        "negative_correct": null
+      },
+      {
+        "image_id": 109055,
+        "target": "猫",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000109055.jpg",
+        "ground_truth": [
+          200.0,
+          190.75,
+          733.875,
+          928.375
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000109055.jpg",
+        "flickr_url": "https://farm1.staticflickr.com/21/37248397_dbe284ca85_z.jpg",
+        "image": "000000109055.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          320,
+          240
+        ],
+        "bbox": [
+          [
+            129,
+            121,
+            496,
+            430
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            202,
+            253,
+            775,
+            896
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [202, 253, 775, 896",
+        "usage": {
+          "prompt_tokens": 172,
+          "completion_tokens": 32,
+          "total_tokens": 204,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 13.69,
+        "end_to_end_ms": 5355.81,
+        "profile": "gpu-320",
+        "input_long_edge": 320,
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 80,
+        "vision_ms": 74.54,
+        "prefill_ms": 3491,
+        "decode_tokens": 32,
+        "decode_ms": 1764,
+        "iou": 0.8138046049035552,
+        "negative_correct": null
+      },
+      {
+        "image_id": 203294,
+        "target": "公交车",
+        "size": [
+          640,
+          480
+        ],
+        "file": "000000203294.jpg",
+        "ground_truth": [
+          234.265625,
+          229.77083333333334,
+          844.3750000000002,
+          715.1666666666667
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000203294.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8398/8686137020_2ca292f1dd_z.jpg",
+        "image": "000000203294.jpg",
+        "original_size": [
+          640,
+          480
+        ],
+        "input_size": [
+          320,
+          240
+        ],
+        "bbox": [
+          [
+            143,
+            117,
+            541,
+            342
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            223,
+            243,
+            845,
+            713
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "用户需要 bounding box。注意公交车车头前面板有弧度，不是完全方正的，但我会尽量贴合可见轮廓。经过对图像的观察，我将框出公交车的整体轮廓，包括车身、车轮、车顶和车头部分。\n\n```json\n[\n\t{\"bbox_2d\": [223, 243, 845, 713",
+        "usage": {
+          "prompt_tokens": 172,
+          "completion_tokens": 80,
+          "total_tokens": 252,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 13.47,
+        "end_to_end_ms": 8423.49,
+        "profile": "gpu-320",
+        "input_long_edge": 320,
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 80,
+        "vision_ms": 74.43,
+        "prefill_ms": 3288,
+        "decode_tokens": 80,
+        "decode_ms": 5036,
+        "iou": 0.9503477281588721,
+        "negative_correct": null
+      },
+      {
+        "image_id": 224051,
+        "target": "自行车",
+        "size": [
+          640,
+          428
+        ],
+        "file": "000000224051.jpg",
+        "ground_truth": [
+          544.9375,
+          174.81308411214954,
+          788.3125,
+          847.4299065420561
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000224051.jpg",
+        "flickr_url": "https://farm6.staticflickr.com/5067/5661709113_b97be0cde2_z.jpg",
+        "image": "000000224051.jpg",
+        "original_size": [
+          640,
+          428
+        ],
+        "input_size": [
+          320,
+          214
+        ],
+        "bbox": [
+          [
+            347,
+            81,
+            509,
+            353
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            542,
+            190,
+            795,
+            825
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[{\"bbox_2d\": [542, 190, 795, 825",
+        "usage": {
+          "prompt_tokens": 162,
+          "completion_tokens": 30,
+          "total_tokens": 192,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 11.56,
+        "end_to_end_ms": 4940.4,
+        "profile": "gpu-320",
+        "input_long_edge": 320,
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 70,
+        "vision_ms": 68.94,
+        "prefill_ms": 3156,
+        "decode_tokens": 31,
+        "decode_ms": 1693,
+        "iou": 0.9100944014838468,
+        "negative_correct": null
+      },
+      {
+        "image_id": 383289,
+        "target": "人",
+        "size": [
+          640,
+          444
+        ],
+        "file": "000000383289.jpg",
+        "ground_truth": [
+          505.109375,
+          85.38288288288288,
+          834.0625,
+          777.5225225225225
+        ],
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000383289.jpg",
+        "flickr_url": "https://farm9.staticflickr.com/8038/7905622718_dde8336e49_z.jpg",
+        "image": "000000383289.jpg",
+        "original_size": [
+          640,
+          444
+        ],
+        "input_size": [
+          320,
+          222
+        ],
+        "bbox": [
+          [
+            324,
+            43,
+            533,
+            350
+          ]
+        ],
+        "bbox_normalized": [
+          [
+            507,
+            96,
+            833,
+            788
+          ]
+        ],
+        "finish_reason": "stop",
+        "raw": "```json\n[\n\t{\"bbox_2d\": [507, 96, 833, 788",
+        "usage": {
+          "prompt_tokens": 162,
+          "completion_tokens": 31,
+          "total_tokens": 193,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 12.12,
+        "end_to_end_ms": 5090.77,
+        "profile": "gpu-320",
+        "input_long_edge": 320,
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 70,
+        "vision_ms": 69.08,
+        "prefill_ms": 3273,
+        "decode_tokens": 32,
+        "decode_ms": 1725,
+        "iou": 0.9613979985643535,
+        "negative_correct": null
+      },
+      {
+        "image_id": 231169,
+        "target": "猫",
+        "size": [
+          640,
+          454
+        ],
+        "file": "000000231169.jpg",
+        "ground_truth": null,
+        "original_url": "https://s3.amazonaws.com/images.cocodataset.org/val2017/000000231169.jpg",
+        "flickr_url": "https://farm8.staticflickr.com/7425/8725631819_3042a7895b_z.jpg",
+        "image": "000000231169.jpg",
+        "original_size": [
+          640,
+          454
+        ],
+        "input_size": [
+          320,
+          227
+        ],
+        "bbox": [],
+        "bbox_normalized": [],
+        "finish_reason": "stop",
+        "raw": "```json\n[",
+        "usage": {
+          "prompt_tokens": 162,
+          "completion_tokens": 4,
+          "total_tokens": 166,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "completion_tokens_details": {
+            "reasoning_tokens": 0
+          }
+        },
+        "preprocess_ms": 12.46,
+        "end_to_end_ms": 3506.13,
+        "profile": "gpu-320",
+        "input_long_edge": 320,
+        "early_stop": true,
+        "gpu_vision": true,
+        "prefill_chunk": 256,
+        "vision_tokens": 70,
+        "vision_ms": 71.64,
+        "prefill_ms": 3128,
+        "decode_tokens": 5,
+        "decode_ms": 282,
+        "iou": null,
+        "negative_correct": true
+      }
+    ]
+  },
+  "telemetry": [
+    {
+      "run": "measurements/fresh-pipeline-20261206-204048",
+      "temp_c": 57.75,
+      "ram_mb": 6895,
+      "vdd_in_mw": 23571
+    },
+    {
+      "run": "measurements/fresh-pipeline-320-20261206-204603",
+      "temp_c": 55.875,
+      "ram_mb": 6910,
+      "vdd_in_mw": 23571
+    }
+  ],
+  "smoke": {
+    "image": "woman_and_dog.jpeg",
+    "target": "狗",
+    "original_size": [
+      2048,
+      1365
+    ],
+    "input_size": [
+      448,
+      299
+    ],
+    "bbox": [
+      [
+        469,
+        598,
+        1190,
+        1203
+      ]
+    ],
+    "bbox_normalized": [
+      [
+        229,
+        438,
+        581,
+        881
+      ]
+    ],
+    "finish_reason": "stop",
+    "raw": "```json\n[[229, 438, 581, 881",
+    "usage": {
+      "prompt_tokens": 218,
+      "completion_tokens": 23,
+      "total_tokens": 241,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "preprocess_ms": 129.2,
+    "end_to_end_ms": 9303.42
+  }
+}

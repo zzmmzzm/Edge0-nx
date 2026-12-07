@@ -46,8 +46,32 @@ void complete(const fs::path& model) {
 int main() {
     using namespace delegate;
     const auto& registration = registry().at(0);
-    CHECK(registry().size() == 2 && registration.id == "edge0_145b" && registration.engine == "edge0-strata");
+    CHECK(registry().size() == 3 && registration.id == "edge0_145b" && registration.engine == "edge0-strata");
     CHECK(registration.thinking && registration.thinking_default);
+    {
+        Temp qwen4;
+        const auto& entry = registry().at(2);
+        CHECK(entry.id == "edge0_35b_qwen4" && entry.cuda_only);
+        write(qwen4.path / "model.json", R"({"model_name":"edge0-35b-qwen4"})");
+        for (const auto* name : {"model.gguf", "dense.bin", "index.txt", "native_experts.txt", "profile.bin"})
+            write(qwen4.path / name, name);
+        write(qwen4.path / "tokenizer/tokenizer.json", "{}");
+        const auto found = detect(qwen4.path);
+        CHECK(found && found->registration == &entry && !found->complete());
+        CHECK((found->missing(resolve_options(entry, {})) == std::vector<std::string>{"ple.gguf"}));
+        write(qwen4.path / "ple.gguf", "ple");
+        CHECK(detect(qwen4.path)->complete());
+        LaunchOptions opts;
+        opts.model = qwen4.path;
+        opts.strata_dir = qwen4.path;
+        opts.model_options = resolve_options(entry, {});
+        const auto expanded = expand_template(
+            Json::parse(R"({"args":["--ple-gguf","${MODEL_DIR}/ple.gguf","--ple-io","${PLE_IO}"]})"),
+            entry, opts, Platform::posix);
+        CHECK(expanded["args"][1] == (qwen4.path / "ple.gguf").string());
+        CHECK(expanded["args"][3] == "direct");
+        CHECK(!metal_rejection(*found, "metal", {}).empty());
+    }
 
     // Matching: only a model.json naming a registered model_name is delegated; the native library
     // handles everything else (no model.json, other architectures, malformed files).
@@ -300,6 +324,7 @@ int main() {
                "STRATA_LATENT_U_GPU":"1","STRATA_LAT_FUSED_Q3K":"${LAT_FUSED_Q3K}"},
         "gpus_asked":true,"lib_dirs":["${CUDA_LIB_DIR}"]})");
     for (const auto& entry : registry()) {
+        if (entry.cuda_only) continue;  // Latent packs share the D/U template.
         const std::string default_du = "q8";   // both models, every platform
         CHECK(resolve_options(entry, {}).at("du") == default_du);
         for (const auto& named : entry.names) {

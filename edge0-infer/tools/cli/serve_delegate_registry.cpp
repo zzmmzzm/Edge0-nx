@@ -51,6 +51,11 @@ const std::vector<Registration>& registry() {
          true,
          {{"edge0-120b-q3k", "q3k"}, {"edge0-120b-fp4", "fp4"}},
          {{"metal", {{"du", {"q8", "q4"}}, {"ple-io", {"direct"}}}}}},
+        {"edge0_35b_qwen4", "edge0-strata", "edge0/models/edge0-35b-qwen4.json",
+         {{"model.json", false, ""}, {"model.gguf", false, ""}, {"ple.gguf", false, ""}, {"dense.bin", false, ""},
+          {"index.txt", false, ""}, {"native_experts.txt", false, ""}, {"profile.bin", false, ""}, {"tokenizer", true, ""}},
+         {{"ple-io", {"direct", "mmap"}}}, false, false,
+         {{"edge0-35b-qwen4", "iq2_xxs"}}, {}, true},
     };
     return entries;
 }
@@ -227,8 +232,10 @@ InspectResult inspect_report(const Match& match, const fs::path& directory, cons
     return {std::move(report), message, 1};
 }
 
-std::string metal_rejection(const Match&, const std::string& device, const std::map<std::string, std::string>& given) {
+std::string metal_rejection(const Match& match, const std::string& device, const std::map<std::string, std::string>& given) {
     if (device != "metal") return {};
+    if (match.registration->cuda_only)
+        return "this model requires the CUDA Qwen4 build of edge0-strata";
     // Both expert formats and both D/U formats run on Metal. A value that is not allowed on any device keeps the
     // generic "must be" error from resolve_options.
     const auto ple = given.find("ple-io");
@@ -354,7 +361,8 @@ Json load_template(const fs::path& engine, const Registration& registration, con
 
 Json expand_template(const Json& config_template, const Registration& registration, const LaunchOptions& options, Platform platform,
                      std::vector<PrepareStep>* prepare) {
-    const auto du = options.model_options.at("du");
+    const auto du_option = options.model_options.find("du");
+    const auto du = du_option == options.model_options.end() ? std::string{} : du_option->second;
     const std::map<std::string, std::string> values = {
         {"STRATA_DIR", options.strata_dir.string()},
         {"EXE_SUFFIX", platform == Platform::windows ? ".exe" : ""},

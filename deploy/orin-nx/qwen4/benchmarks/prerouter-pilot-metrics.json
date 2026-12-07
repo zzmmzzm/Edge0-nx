@@ -1,0 +1,306 @@
+{
+  "train_spans": 3036,
+  "validation_spans": 757,
+  "mean_top4_recall": 0.4305872583028042,
+  "mean_same_input_router_recall": 0.35122694165417645,
+  "mean_reuse_previous_route_recall": 0.4222409192359809,
+  "layers": [
+    {
+      "owner": 6,
+      "target": 7,
+      "same_input_router_recall": 0.5092470645904541,
+      "reuse_previous_route_recall": 0.5340158939361572,
+      "heldout_top4_recall": 0.5647292137145996,
+      "teacher_reconstruction_recall": 1.0,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 7,
+      "target": 8,
+      "same_input_router_recall": 0.3540290594100952,
+      "reuse_previous_route_recall": 0.36492735147476196,
+      "heldout_top4_recall": 0.39861294627189636,
+      "teacher_reconstruction_recall": 0.9997529983520508,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 8,
+      "target": 9,
+      "same_input_router_recall": 0.4157859981060028,
+      "reuse_previous_route_recall": 0.4474900960922241,
+      "heldout_top4_recall": 0.5009907484054565,
+      "teacher_reconstruction_recall": 0.9997529983520508,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 9,
+      "target": 10,
+      "same_input_router_recall": 0.40422722697257996,
+      "reuse_previous_route_recall": 0.5003302693367004,
+      "heldout_top4_recall": 0.4943857491016388,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 10,
+      "target": 11,
+      "same_input_router_recall": 0.3685601055622101,
+      "reuse_previous_route_recall": 0.3939894437789917,
+      "heldout_top4_recall": 0.40918099880218506,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 11,
+      "target": 12,
+      "same_input_router_recall": 0.3236459791660309,
+      "reuse_previous_route_recall": 0.34511229395866394,
+      "heldout_top4_recall": 0.4190885126590729,
+      "teacher_reconstruction_recall": 1.0,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 12,
+      "target": 13,
+      "same_input_router_recall": 0.3348745107650757,
+      "reuse_previous_route_recall": 0.3371862769126892,
+      "heldout_top4_recall": 0.4474900960922241,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 13,
+      "target": 14,
+      "same_input_router_recall": 0.13672392070293427,
+      "reuse_previous_route_recall": 0.16347424685955048,
+      "heldout_top4_recall": 0.2632100582122803,
+      "teacher_reconstruction_recall": 1.0,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 14,
+      "target": 15,
+      "same_input_router_recall": 0.33751651644706726,
+      "reuse_previous_route_recall": 0.5,
+      "heldout_top4_recall": 0.49339500069618225,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 15,
+      "target": 16,
+      "same_input_router_recall": 0.42173051834106445,
+      "reuse_previous_route_recall": 0.4838177263736725,
+      "heldout_top4_recall": 0.4986790120601654,
+      "teacher_reconstruction_recall": 1.0,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 16,
+      "target": 17,
+      "same_input_router_recall": 0.36822986602783203,
+      "reuse_previous_route_recall": 0.4190885126590729,
+      "heldout_top4_recall": 0.463672399520874,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 17,
+      "target": 18,
+      "same_input_router_recall": 0.15422721207141876,
+      "reuse_previous_route_recall": 0.18923382461071014,
+      "heldout_top4_recall": 0.26519155502319336,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 18,
+      "target": 19,
+      "same_input_router_recall": 0.23645971715450287,
+      "reuse_previous_route_recall": 0.6347424387931824,
+      "heldout_top4_recall": 0.43593132495880127,
+      "teacher_reconstruction_recall": 1.0,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 19,
+      "target": 20,
+      "same_input_router_recall": 0.49966976046562195,
+      "reuse_previous_route_recall": 0.5640687346458435,
+      "heldout_top4_recall": 0.5343461036682129,
+      "teacher_reconstruction_recall": 0.9995059370994568,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 20,
+      "target": 21,
+      "same_input_router_recall": 0.4250330328941345,
+      "reuse_previous_route_recall": 0.4514531195163727,
+      "heldout_top4_recall": 0.4412153363227844,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 21,
+      "target": 22,
+      "same_input_router_recall": 0.20970939099788666,
+      "reuse_previous_route_recall": 0.33619552850723267,
+      "heldout_top4_recall": 0.3097754418849945,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 22,
+      "target": 23,
+      "same_input_router_recall": 0.3616248369216919,
+      "reuse_previous_route_recall": 0.40191546082496643,
+      "heldout_top4_recall": 0.43428006768226624,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 23,
+      "target": 24,
+      "same_input_router_recall": 0.29194188117980957,
+      "reuse_previous_route_recall": 0.6063408255577087,
+      "heldout_top4_recall": 0.4824967086315155,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 24,
+      "target": 25,
+      "same_input_router_recall": 0.4600396454334259,
+      "reuse_previous_route_recall": 0.46598416566848755,
+      "heldout_top4_recall": 0.47523120045661926,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 25,
+      "target": 26,
+      "same_input_router_recall": 0.12582562863826752,
+      "reuse_previous_route_recall": 0.26089829206466675,
+      "heldout_top4_recall": 0.22919419407844543,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 26,
+      "target": 27,
+      "same_input_router_recall": 0.2232496738433838,
+      "reuse_previous_route_recall": 0.5006605386734009,
+      "heldout_top4_recall": 0.36624836921691895,
+      "teacher_reconstruction_recall": 0.9996706247329712,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 27,
+      "target": 28,
+      "same_input_router_recall": 0.4078599810600281,
+      "reuse_previous_route_recall": 0.44914135336875916,
+      "heldout_top4_recall": 0.4177675247192383,
+      "teacher_reconstruction_recall": 0.9997529983520508,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 28,
+      "target": 29,
+      "same_input_router_recall": 0.3328930139541626,
+      "reuse_previous_route_recall": 0.3510568141937256,
+      "heldout_top4_recall": 0.3685601055622101,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 29,
+      "target": 30,
+      "same_input_router_recall": 0.3976221978664398,
+      "reuse_previous_route_recall": 0.42701455950737,
+      "heldout_top4_recall": 0.4782034456729889,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 30,
+      "target": 31,
+      "same_input_router_recall": 0.42866578698158264,
+      "reuse_previous_route_recall": 0.5247688293457031,
+      "heldout_top4_recall": 0.4706076681613922,
+      "teacher_reconstruction_recall": 1.0,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 31,
+      "target": 32,
+      "same_input_router_recall": 0.5198150873184204,
+      "reuse_previous_route_recall": 0.5412814021110535,
+      "heldout_top4_recall": 0.5221268534660339,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 32,
+      "target": 33,
+      "same_input_router_recall": 0.463672399520874,
+      "reuse_previous_route_recall": 0.48150596022605896,
+      "heldout_top4_recall": 0.43725231289863586,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 33,
+      "target": 34,
+      "same_input_router_recall": 0.3982827067375183,
+      "reuse_previous_route_recall": 0.41677677631378174,
+      "heldout_top4_recall": 0.39861294627189636,
+      "teacher_reconstruction_recall": 0.9997529983520508,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 34,
+      "target": 35,
+      "same_input_router_recall": 0.3652576208114624,
+      "reuse_previous_route_recall": 0.4032364785671234,
+      "heldout_top4_recall": 0.3989432156085968,
+      "teacher_reconstruction_recall": 0.9999176859855652,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 35,
+      "target": 36,
+      "same_input_router_recall": 0.3728533685207367,
+      "reuse_previous_route_recall": 0.4725891947746277,
+      "heldout_top4_recall": 0.463672399520874,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 36,
+      "target": 37,
+      "same_input_router_recall": 0.36558786034584045,
+      "reuse_previous_route_recall": 0.41743725538253784,
+      "heldout_top4_recall": 0.4474900960922241,
+      "teacher_reconstruction_recall": 0.9996706247329712,
+      "heldout_teacher_reconstruction_recall": 1.0
+    },
+    {
+      "owner": 37,
+      "target": 38,
+      "same_input_router_recall": 0.37054163217544556,
+      "reuse_previous_route_recall": 0.35865259170532227,
+      "heldout_top4_recall": 0.4749009311199188,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 0.9996697902679443
+    },
+    {
+      "owner": 38,
+      "target": 39,
+      "same_input_router_recall": 0.2050858736038208,
+      "reuse_previous_route_recall": 0.1895640790462494,
+      "heldout_top4_recall": 0.4038969874382019,
+      "teacher_reconstruction_recall": 0.9998353123664856,
+      "heldout_teacher_reconstruction_recall": 1.0
+    }
+  ]
+}

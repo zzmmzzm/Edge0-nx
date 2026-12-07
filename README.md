@@ -1,3 +1,5 @@
+[Jetson Orin NX deployment for Qwen4‑35B‑A3B](deploy/orin-nx/qwen4/README.md)
+
 <p align="center"><img src="assets/edge0-release/hero.png" alt="Edge0" width="100%"></p>
 
 <h1 align="center">Edge0</h1>

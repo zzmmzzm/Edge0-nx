@@ -1,0 +1,14 @@
+--- a/terminal/serve/qwen4_kind.py
++++ b/terminal/serve/qwen4_kind.py
+@@ -106,7 +106,10 @@
+     build = qwen4_family.build_of_model_name(cfg.get("model_name"))
+     be = str(cfg.get("backend") or "cuda").lower()
+     metal = qwen4_family.uses_metal_converter(build, be)                   # a .strata tier on a Mac: the converted GGUF on `strata` (--mtp <rt> with the --spec 2 already in the arguments)
+-    if "--vision" in args and (not qwen4_family.vision_ready(build, be) or (info is not None and info.get("images") != "1")):          # a .strata build: the engine takes no --vision yet (it would exit 2); an engine that cannot be asked (the Metal `strata` has no --info: probe gives None) keeps it
++    # A custom native GGUF alias need not be listed among the published build names.
++    native_mmproj = "--native" in args and isinstance(cfg.get("vision"), dict) and bool(cfg["vision"].get("mmproj"))
++    vision_ready = native_mmproj or qwen4_family.vision_ready(build, be)
++    if "--vision" in args and (not vision_ready or (info is not None and info.get("images") != "1")):
+         args = _without(args, ("--vision", "--vision-device", "--vision-max-pixels"))
+         if announce:
+             print(f"[strata] {NO_IMAGES_NOTE}", flush=True)

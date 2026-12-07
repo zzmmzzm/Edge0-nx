@@ -1,0 +1,29 @@
+--- a/engine/include/strata/core/geometries/q4_lite.hpp
++++ b/engine/include/strata/core/geometries/q4_lite.hpp
+@@ -16,7 +16,7 @@
+     g.ssm_value_dim = g.ssm_state_size * g.ssm_v_heads;
+     g.hc_lr = 256;
+     g.n_expert = 256;
+-    g.n_expert_used = 8;
++    g.n_expert_used = 4;
+     g.n_ff = 512;
+     g.n_ff_shexp = 512;
+     // Qwen4-35B-A3B ships its single MTP layer inside the model file as blk.40 (nextn_predict_layers=1).
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -5904,6 +5904,15 @@
+                     std::fprintf(stderr, "strata generate: %s\n", gerr.c_str());
+                     return 1;
+                 }
++                // This benchmark build changes the number of selected experts on this exact Qwen4 shape.
++                // Reuse the runtime router's normal top-k and normalization.
++                if (g.n_layers != 40 || g.n_embd != 2048 || g.n_expert != 256 ||
++                    (K != 8 && K != 4) || strata::core::kCompiledGeometry.n_expert_used != 4) {
++                    std::fprintf(stderr, "edge0 Qwen4 Top-4: expected the 40-layer Qwen4 35B native checkpoint\n");
++                    return 2;
++                }
++                K = g.n_expert_used = 4;
++                std::fprintf(stderr, "edge0 Qwen4: exact Top-4 routing baseline\n");
+                 const std::string mismatch = strata::core::compiled_geometry_mismatch(g);
+                 if (!mismatch.empty()) {
+                     std::fprintf(stderr, "strata generate: %s: %s\n", o.native_preset.c_str(), mismatch.c_str());

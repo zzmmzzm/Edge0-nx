@@ -40,6 +40,7 @@ struct Registration {
     // Allowed values for one device name. A device that is absent uses `options`. The first value is the default.
     // A key "<device>/<expert format>" is that format's list on the device and is looked up before "<device>".
     std::map<std::string, std::vector<std::pair<std::string, std::vector<std::string>>>> device_options;
+    bool cuda_only = false;
 };
 const std::vector<Registration>& registry();
 

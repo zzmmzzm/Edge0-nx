@@ -1,0 +1,16 @@
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -6132,8 +6132,13 @@
+                 if not (hasattr(self.vision, "all_cached") and self.vision.all_cached(images)):
+                     self._vision_up()
+                 try:
++                    vision_bench = os.environ.get("EDGE0_VISION_BENCH") == "1"
++                    vision_started = time.monotonic() if vision_bench else None
+                     encoded = (self.vision.encode_all(images, cancel) if hasattr(self.vision, "encode_all")
+                                else [self.vision.encode(src) for src in images])
++                    if vision_started is not None:
++                        print(f"[edge0 vision benchmark] tokens={sum(count for _, count in encoded)} "
++                              f"encode_ms={(time.monotonic() - vision_started) * 1000:.2f}", flush=True)
+                 finally:
+                     self.last_image_at = time.time()
+                 # one <|image_pad|> per image -> one per image token.  Only the markers the template writes for an image
