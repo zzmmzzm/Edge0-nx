@@ -1,0 +1,346 @@
+--- a/src/core/dflash2.cpp
++++ b/src/core/dflash2.cpp
+@@ -229,8 +229,15 @@
+             total = std::max(total, t.off + t.bytes);
+         }
+     }
+-    if (tensors_.empty() || NH_ != 32 || NKV_ != 8 || HD_ != 128 || rank_ != 256 || N_ != 2560 || L_ > 8 || window_ + 16 > kRing) {
+-        err = "dflash2: the pack's shape is not the Flash-Next drafter this engine was written for";
++    const bool flash_next = NH_ == 32 && NKV_ == 8 && N_ == 2560;
++#if defined(STRATA_USE_HIP)
++    const bool qwen4 = false;
++#else
++    const bool qwen4 = NH_ == 16 && NKV_ == 2 && N_ == 2048;
++#endif
++    if (tensors_.empty() || (!flash_next && !qwen4) || HD_ != 128 || rank_ != 256 ||
++        group_ != 16 || taps_.size() != 5 || L_ <= 0 || L_ > 8 || window_ <= 0 || window_ + 16 > kRing) {
++        err = "dflash2: unsupported Flash-Next or Qwen4 drafter geometry";
+         return false;
+     }
+     if (cudaMalloc((void**) &blob_, total) != cudaSuccess) { err = "dflash2: the pack does not fit in VRAM (" + std::to_string(total >> 20) + " MiB)"; return false; }
+@@ -312,9 +319,9 @@
+     const size_t B = kRows;
+     bool ok = dev(&d_meta_, 32) && dev(&xq_, kernels::native_q8_1_bytes(N_, kRows) + 4096) && dev(&xil_, kernels::native_q8_1_il_bytes(N_, kRows) + 4096) && dev(&xqp_, (size_t) 5 * N_ * 8 + 4096) && dev(&xdp_, (size_t) 5 * N_ / 32 * 8 + 64) && dev(&xqc_, (size_t) 5 * N_ * 8 + 4096) && dev(&xdc_, (size_t) 5 * N_ / 32 * 8 + 64) && dev(&rt_ctx_, 2 * B * 128) && dev(&rope_inv_, 64) &&
+               dev(&fcy_, B * N_) && dev(&hctx_, B * N_) && dev(&kc_, B * NKV_ * HD_) && dev(&vc_, B * NKV_ * HD_) && dev(&h_, B * N_) && dev(&xn_, B * N_) &&
+-              dev(&xc_, B * N_) && dev(&dyn_, B * 640) && dev(&q_, B * NH_ * HD_) && dev(&qn_, B * NH_ * HD_) && dev(&k_, B * NKV_ * HD_) && dev(&v_, B * NKV_ * HD_) &&
++              dev(&xc_, B * N_) && dev(&dyn_, B * 4 * N_ / group_) && dev(&q_, B * NH_ * HD_) && dev(&qn_, B * NH_ * HD_) && dev(&k_, B * NKV_ * HD_) && dev(&v_, B * NKV_ * HD_) &&
+               dev(&kblk_, B * NKV_ * HD_) && dev(&ao_, B * NH_ * HD_) && dev(&o_, B * N_) && dev(&gate_, B * I_) && dev(&up_, B * I_) && dev(&mlp_, B * N_) &&
+-              dev(&part_, (size_t) kernels::kDf2MaxChunks * 8 * 32 * 130) && dev(&fn_, B * N_) && dev(&topval_, kDrafts * 16) && dev(&toptok_, kDrafts * 16) &&
++              dev(&part_, (size_t) kernels::kDf2MaxChunks * (NH_ / 4) * 32 * 130) && dev(&fn_, B * N_) && dev(&topval_, kDrafts * 16) && dev(&toptok_, kDrafts * 16) &&
+               dev(&hsel_, kDrafts * rank_) && dev(&topscratch_, (size_t) kDrafts * kernels::kDf2TopBlocks * kernels::kDf2TopK * 2);
+     ok = ok && dev(&landing_, (size_t) kRows * std::max<size_t>(taps_.size(), 1) * (size_t) N_);
+     for (int l = 0; ok && l < L_; ++l) ok = dev(&kring_[l], (size_t) kRing * NKV_ * HD_) && dev(&vring_[l], (size_t) kRing * NKV_ * HD_);
+@@ -540,6 +547,7 @@
+     using namespace kernels;
+     try {
+         const int B = kRows;
++        const int conv_stride = 4 * N_ / group_;
+         if (rope) df2_rope_table_inv(d_meta_ + 8, B, rope_inv_, rt_blk_, cs);
+         stamp("df2_rope_table");
+         embed_(d_meta_ + 24, B, h_, cs);
+@@ -556,22 +564,33 @@
+             const std::string op = p + "self_attn.o_proj.weight";
+             if (!skip_part("tiny")) gemm({akp.c_str()}, {dyn_}, B, cs, xqp_, xdp_);
+             stamp("gemm:akp");
+-            if (!skip_part("small")) df2_conv_quant(xn_, dyn_, 640, base_a, B, N_, group_, xqp_, xdp_, cs);
++            if (!skip_part("small")) df2_conv_quant(xn_, dyn_, conv_stride, base_a, B, N_, group_, xqp_, xdp_, cs);
+             stamp("df2_conv_quant");
+             if (!skip_part("qkvo")) gemm({qp.c_str(), kp.c_str(), vp.c_str()}, {q_, k_, v_}, B, cs, xqp_, xdp_);
+             stamp("gemm:qp");
+             if (!skip_part("small")) df2_norm_rope_qk(q_, k_, f32(p + "self_attn.q_norm.weight"), f32(p + "self_attn.k_norm.weight"), rt_blk_, qn_, kblk_, B, NH_, NKV_, eps_, cs);
+             stamp("df2_norm_rope_qk");
+             if (fork_) cudaStreamWaitEvent(cs, ev_ctx_[l], 0);   // the context update has written this layer's ring
+-            if (!skip_part("attn")) df2_attention(qn_, kring_[l], vring_[l], kblk_, v_, d_meta_ + 17, kRing, window_, part_, xqp_, xdp_, cs, tag_, d_meta_ + 18);
++            if (!skip_part("attn")) {
++#if !defined(STRATA_USE_HIP)
++                if (NH_ == 16) {
++                    df2_attention_qwen4(qn_, kring_[l], vring_[l], kblk_, v_, d_meta_ + 17,
++                                      kRing, window_, part_, xqp_, xdp_, cs, tag_, d_meta_ + 18);
++                } else
++#endif
++                {
++                    df2_attention(qn_, kring_[l], vring_[l], kblk_, v_, d_meta_ + 17,
++                                  kRing, window_, part_, xqp_, xdp_, cs, tag_, d_meta_ + 18);
++                }
++            }
+             stamp("df2_attention");
+             if (!skip_part("qkvo")) gemm({op.c_str()}, {o_}, B, cs, xqp_, xdp_);
+             stamp("gemm:o_proj");
+-            if (!skip_part("small")) df2_conv_rms_quant(o_, dyn_ + 320, 640, base_a + 2 * N_, h_, f32(p + "post_attention_layernorm.weight"), xn_, B, N_, group_, eps_, xqp_, xdp_, cs);
++            if (!skip_part("small")) df2_conv_rms_quant(o_, dyn_ + conv_stride / 2, conv_stride, base_a + 2 * N_, h_, f32(p + "post_attention_layernorm.weight"), xn_, B, N_, group_, eps_, xqp_, xdp_, cs);
+             stamp("df2_conv_rms_quant");
+             if (!skip_part("tiny")) gemm({mkp.c_str()}, {dyn_}, B, cs, xqp_, xdp_);
+             stamp("gemm:mkp");
+-            if (!skip_part("small")) df2_conv_quant(xn_, dyn_, 640, base_m, B, N_, group_, xqp_, xdp_, cs);
++            if (!skip_part("small")) df2_conv_quant(xn_, dyn_, conv_stride, base_m, B, N_, group_, xqp_, xdp_, cs);
+             stamp("df2_conv_quant");
+             if (!skip_part("mlp")) gemm({gp.c_str(), up.c_str()}, {gate_, up_}, B, cs, xqp_, xdp_);
+             stamp("gemm:gp");
+@@ -581,7 +600,7 @@
+             stamp("gemm:mlp.down_proj");
+             // the next layer's input norm, or after the last layer the final norm (-> fn_, the rows the head and the selector read)
+             const std::string next_gamma = l + 1 < L_ ? "layers." + std::to_string(l + 1) + ".input_layernorm.weight" : std::string("norm.weight");
+-            if (!skip_part("small")) df2_conv_rms_quant(mlp_, dyn_ + 320, 640, base_m + 2 * N_, h_, f32(next_gamma), l + 1 < L_ ? xn_ : fn_, B, N_, group_, eps_, xqp_, xdp_, cs);
++            if (!skip_part("small")) df2_conv_rms_quant(mlp_, dyn_ + conv_stride / 2, conv_stride, base_m + 2 * N_, h_, f32(next_gamma), l + 1 < L_ ? xn_ : fn_, B, N_, group_, eps_, xqp_, xdp_, cs);
+             stamp("df2_conv_rms_quant");
+         }
+         native_quantize_q8_1(fn_ + N_, xq_, N_, ndraft_, cs);   // rows 1..7, the head's format
+@@ -781,12 +800,12 @@
+     return b;
+ }
+ 
+-Dflash2Drafter::LogChunk& Dflash2Drafter::Lineage::writable(size_t chunk) {
++Dflash2Drafter::LogChunk& Dflash2Drafter::Lineage::writable(size_t chunk, int hidden) {
+     if (chunks.size() <= chunk) chunks.resize(chunk + 1);
+     if (!chunks[chunk]) {
+         auto c = std::make_shared<LogChunk>();
+-        c->q.assign((size_t) kLogChunk * 2560, 0);
+-        c->d.assign((size_t) kLogChunk * 80, 0.0f);
++        c->q.assign((size_t) kLogChunk * hidden, 0);
++        c->d.assign((size_t) kLogChunk * (hidden / 32), 0.0f);
+         c->ok.assign((size_t) kLogChunk, 0);
+         chunks[chunk] = std::move(c);
+     } else if (chunks[chunk].use_count() > 1) {
+@@ -795,7 +814,7 @@
+     return *chunks[chunk];
+ }
+ 
+-void Dflash2Drafter::Lineage::truncate(int64_t keep) {
++void Dflash2Drafter::Lineage::truncate(int64_t keep, int hidden) {
+     keep = std::max<int64_t>(0, keep);
+     const size_t c0 = (size_t) (keep / kLogChunk);
+     for (size_t c = c0 + 1; c < chunks.size(); ++c) chunks[c].reset();
+@@ -804,7 +823,7 @@
+         if (keep % kLogChunk == 0) {
+             chunks[c0].reset();
+         } else {
+-            LogChunk& ch = writable(c0);
++            LogChunk& ch = writable(c0, hidden);
+             for (int i = (int) (keep % kLogChunk); i < kLogChunk; ++i) ch.ok[(size_t) i] = 0;
+         }
+     }
+@@ -879,10 +898,10 @@
+     if (!log_on_ || pend_pos0_ < 0) return;
+     for (int i = 0; i < pend_n_; ++i) {
+         const int64_t pos = pend_pos0_ + i;
+-        LogChunk& ch = cur_.writable((size_t) (pos / kLogChunk));
++        LogChunk& ch = cur_.writable((size_t) (pos / kLogChunk), N_);
+         const size_t r = (size_t) (pos % kLogChunk);
+-        std::memcpy(&ch.q[r * 2560], h_logq_ + (size_t) i * 2560, 2560);
+-        std::memcpy(&ch.d[r * 80], h_logd_ + (size_t) i * 80, 80 * sizeof(float));
++        std::memcpy(&ch.q[r * N_], h_logq_ + (size_t) i * N_, N_);
++        std::memcpy(&ch.d[r * (N_ / 32)], h_logd_ + (size_t) i * (N_ / 32), (N_ / 32) * sizeof(float));
+         ch.ok[r] = 1;
+     }
+     pend_pos0_ = -1;
+@@ -904,7 +923,7 @@
+     const size_t rows = pos.size();
+     const size_t cap = (size_t) kRing;   // a window is at most 2048 rows
+     if (rb_q_ == nullptr) {
+-        if (cudaMalloc((void**) &rb_q_, (cap + kRows) * 2560) != cudaSuccess || cudaMalloc((void**) &rb_d_, (cap + kRows) * 80 * sizeof(float)) != cudaSuccess ||
++        if (cudaMalloc((void**) &rb_q_, (cap + kRows) * N_) != cudaSuccess || cudaMalloc((void**) &rb_d_, (cap + kRows) * (N_ / 32) * sizeof(float)) != cudaSuccess ||
+             cudaMalloc((void**) &rb_pos_, (cap + kRows) * sizeof(int32_t)) != cudaSuccess) {
+             if (rb_q_) cudaFree(rb_q_);
+             if (rb_d_) cudaFree(rb_d_);
+@@ -913,19 +932,19 @@
+             err = "dflash2: the ring rebuild's scratch does not fit";
+             return false;
+         }
+-        cudaMemset(rb_q_, 0, (cap + kRows) * 2560);
+-        cudaMemset(rb_d_, 0, (cap + kRows) * 80 * sizeof(float));
+-        rb_bytes_ = (cap + kRows) * (2560 + 80 * sizeof(float) + sizeof(int32_t));
++        cudaMemset(rb_q_, 0, (cap + kRows) * N_);
++        cudaMemset(rb_d_, 0, (cap + kRows) * (N_ / 32) * sizeof(float));
++        rb_bytes_ = (cap + kRows) * (N_ + (N_ / 32) * sizeof(float) + sizeof(int32_t));
+         vram_ += rb_bytes_;
+     }
+-    std::vector<int8_t> q(rows * 2560);
+-    std::vector<float> d(rows * 80);
++    std::vector<int8_t> q(rows * N_);
++    std::vector<float> d(rows * (N_ / 32));
+     for (size_t i = 0; i < rows; ++i) {
+         const int64_t p = pos[i];
+         const LogChunk& ch = *cur_.chunks[(size_t) (p / kLogChunk)];
+         const size_t r = (size_t) (p % kLogChunk);
+-        std::memcpy(&q[i * 2560], &ch.q[r * 2560], 2560);
+-        std::memcpy(&d[i * 80], &ch.d[r * 80], 80 * sizeof(float));
++        std::memcpy(&q[i * N_], &ch.q[r * N_], N_);
++        std::memcpy(&d[i * (N_ / 32)], &ch.d[r * (N_ / 32)], (N_ / 32) * sizeof(float));
+     }
+     h_meta_[18] = epoch_;
+     std::atomic_thread_fence(std::memory_order_seq_cst);
+@@ -941,7 +960,7 @@
+     for (size_t r0 = 0; ok && r0 < rows; r0 += kRows) {
+         const int m = (int) std::min<size_t>(kRows, rows - r0);
+         try { kernels::df2_rope_table_inv(rb_pos_ + r0, m, rope_inv_, rt_ctx_, cs_); } catch (const std::exception& e) { err = e.what(); ok = false; break; }
+-        ok = record_kv(m, cs_, reinterpret_cast<const uint8_t*>(rb_q_) + r0 * 2560, rb_d_ + r0 * 80, rb_pos_ + r0, err);
++        ok = record_kv(m, cs_, reinterpret_cast<const uint8_t*>(rb_q_) + r0 * N_, rb_d_ + r0 * (N_ / 32), rb_pos_ + r0, err);
+     }
+     fork_ = was_fork;
+     if (!ok) return false;
+@@ -1002,7 +1021,7 @@
+         copy.chunks = cur_.chunks;
+         stash_push(std::move(copy));
+     }
+-    if ((int64_t) cur_.hist.size() > resume) { cur_.hist.resize((size_t) resume); cur_.truncate(resume); }
++    if ((int64_t) cur_.hist.size() > resume) { cur_.hist.resize((size_t) resume); cur_.truncate(resume, N_); }
+     if (!covered) cur_.hist.assign(ids, ids + resume);
+     // the window the first draft reads, below `resume` (the prompt's own taps cover [resume, n)): every slot that does not hold its row is rebuilt from the log
+     int64_t rebuilt = 0, missing = 0;
+@@ -1036,7 +1055,7 @@
+ 
+ void Dflash2Drafter::note_rows(const int32_t* toks, int64_t n, int64_t pos0) {
+     if (pos0 < 0) return;
+-    if ((int64_t) cur_.hist.size() > pos0) { cur_.hist.resize((size_t) pos0); if (log_on_) cur_.truncate(pos0); }
++    if ((int64_t) cur_.hist.size() > pos0) { cur_.hist.resize((size_t) pos0); if (log_on_) cur_.truncate(pos0, N_); }
+     if ((int64_t) cur_.hist.size() < pos0) return;   // a gap: the history stops being a prefix, so it stays where it is (the next begin_request starts over)
+     cur_.hist.insert(cur_.hist.end(), toks, toks + n);
+ }
+@@ -1069,10 +1088,10 @@
+             if (log_on_) {
+                 for (int i = 0; i < slot_cnt[s]; ++i) {
+                     const int64_t pos = slot_p0[s] + i;
+-                    LogChunk& ch = cur_.writable((size_t) (pos / kLogChunk));
++                    LogChunk& ch = cur_.writable((size_t) (pos / kLogChunk), N_);
+                     const size_t r = (size_t) (pos % kLogChunk);
+-                    std::memcpy(&ch.q[r * 2560], cb->h_logq[s] + (size_t) i * 2560, 2560);
+-                    std::memcpy(&ch.d[r * 80], cb->h_logd[s] + (size_t) i * 80, 80 * sizeof(float));
++                    std::memcpy(&ch.q[r * N_], cb->h_logq[s] + (size_t) i * N_, N_);
++                    std::memcpy(&ch.d[r * (N_ / 32)], cb->h_logd[s] + (size_t) i * (N_ / 32), (N_ / 32) * sizeof(float));
+                     ch.ok[r] = 1;
+                 }
+             }
+--- a/src/kernels/cuda/dflash2.cu
++++ b/src/kernels/cuda/dflash2.cu
+@@ -186,6 +186,7 @@
+ // S = Q K^T in 4 x 4 register tiles (64 threads), the online softmax per query, O += P V in 4 x 8 register tiles (128 threads).
+ constexpr int AS = 132;   // smem row stride of the Q / K / V tiles (float4 aligned, conflict-free for the 4 x 4 tiles)
+ constexpr int PS = 36;    // stride of the transposed probabilities P[key][query]
++template <int KvHeads = kDf2Kv, int GroupsPerKv = 1>
+ __global__ void __launch_bounds__(128) attn_part_kernel(const float* __restrict__ q, const float* __restrict__ kring, const float* __restrict__ vring,
+                                                        const float* __restrict__ kblk, const float* __restrict__ vblk,
+                                                        const int32_t* __restrict__ anchor_pos, int ring_slots, int window, float* __restrict__ part, int variant,
+@@ -196,14 +197,16 @@
+     __shared__ float Sc[32 * 33];
+     __shared__ float m_s[32], l_s[32], corr_s[32];
+     __shared__ unsigned char kvalid[32];   // key t of the tile holds the context row it should (ring tags, serve: a ring left by another conversation)
+-    const int kvh = blockIdx.x, chunk = blockIdx.y, tid = threadIdx.x;
++    constexpr int groups = KvHeads * GroupsPerKv;
++    const int group = blockIdx.x, kvh = group / GroupsPerKv;
++    const int chunk = blockIdx.y, tid = threadIdx.x;
+     const int s = *anchor_pos;
+     const int lo = s - (window - 1) > 0 ? s - (window - 1) : 0;
+     const int nctx = s - lo;
+     const int nkeys = nctx + kDf2Rows;
+     const int k_begin = chunk * kDf2Chunk;
+     const int64_t ep = tag != nullptr ? ((int64_t) *epoch_ptr << 32) : 0;
+-    float* const pbase = part + (((size_t) chunk * kDf2Kv + kvh) * 32) * 130;
++    float* const pbase = part + (((size_t) chunk * groups + group) * 32) * 130;
+     if (k_begin >= nkeys) {
+         for (int i = tid; i < 32 * 130; i += 128) pbase[i] = (i % 130 == 0) ? -INFINITY : 0.0f;
+         return;
+@@ -212,7 +215,7 @@
+     for (int i = tid; i < 32 * HD / 4; i += 128) {   // Q: 32 queries x 128, float4
+         const int a = i / (HD / 4), d4 = i % (HD / 4);
+         const int row = a >> 2, g = a & 3;
+-        float4 v = *reinterpret_cast<const float4*>(q + ((size_t) row * 32 + kvh * kDf2Gqa + g) * HD + d4 * 4);
++        float4 v = *reinterpret_cast<const float4*>(q + ((size_t) row * (groups * kDf2Gqa) + group * kDf2Gqa + g) * HD + d4 * 4);
+         v.x *= scale; v.y *= scale; v.z *= scale; v.w *= scale;
+         *reinterpret_cast<float4*>(&Qs[a * AS + d4 * 4]) = v;
+     }
+@@ -231,7 +234,7 @@
+             const int i = tid + u * 128, t = i / (HD / 4), d4 = i % (HD / 4), k = k0 + t;
+             float4 v = make_float4(0.f, 0.f, 0.f, 0.f);
+             if (k < nctx) v = *reinterpret_cast<const float4*>(ring + ((size_t) kvh * ring_slots + (lo + k) % ring_slots) * HD + d4 * 4);
+-            else if (k < nkeys) v = *reinterpret_cast<const float4*>(blk + ((size_t) (k - nctx) * kDf2Kv + kvh) * HD + d4 * 4);
++            else if (k < nkeys) v = *reinterpret_cast<const float4*>(blk + ((size_t) (k - nctx) * KvHeads + kvh) * HD + d4 * 4);
+             reg[u] = v;
+         }
+     };
+@@ -805,14 +808,15 @@
+ }
+ __device__ __forceinline__ void quant_block(float v, int blk, int col, int K, int8_t* __restrict__ xq, float* __restrict__ xd);
+ 
++template <int Groups = kDf2Kv>
+ __global__ void attn_merge_kernel(const float* __restrict__ part, int8_t* __restrict__ xq, float* __restrict__ xd) {
+-    const int a = blockIdx.x;                      // kvh * 32 + qi
+-    const int kvh = a >> 5, qi = a & 31, d = threadIdx.x;
++    const int a = blockIdx.x;                      // group * 32 + qi
++    const int group = a >> 5, qi = a & 31, d = threadIdx.x;
+     float M = -INFINITY;
+-    for (int c = 0; c < kDf2MaxChunks; ++c) M = fmaxf(M, part[(((size_t) c * kDf2Kv + kvh) * 32 + qi) * 130]);
++    for (int c = 0; c < kDf2MaxChunks; ++c) M = fmaxf(M, part[(((size_t) c * Groups + group) * 32 + qi) * 130]);
+     float L = 0.0f, o = 0.0f;
+     for (int c = 0; c < kDf2MaxChunks; ++c) {
+-        const float* p = part + (((size_t) c * kDf2Kv + kvh) * 32 + qi) * 130;
++        const float* p = part + (((size_t) c * Groups + group) * 32 + qi) * 130;
+         const float mc = p[0];
+         const float w = (mc == -INFINITY) ? 0.0f : __expf(mc - M);
+         L += p[1] * w;
+@@ -820,7 +824,7 @@
+     }
+     const int row = qi >> 2, g = qi & 3;
+     // the output row `row`, head kvh * 4 + g, dims d: quant block (kvh * 4 + g) * 4 + d / 32 of the 4096-wide row
+-    quant_block(L > 0.0f ? o / L : 0.0f, (kvh * kDf2Gqa + g) * (HD / 32) + (d >> 5), row, 32 * HD, xq, xd);
++    quant_block(L > 0.0f ? o / L : 0.0f, (group * kDf2Gqa + g) * (HD / 32) + (d >> 5), row, Groups * kDf2Gqa * HD, xq, xd);
+ }
+ 
+ // ---- Q8 GEMM for up to 8 activation columns (the drafter's matrices)
+@@ -1717,12 +1721,28 @@
+     } else
+ #endif
+     {
+-        attn_part_kernel<<<dim3(kDf2Kv, kDf2MaxChunks), 128, 0, (cudaStream_t) stream>>>(q, kring, vring, kblk, vblk, anchor_pos, ring_slots, window, part, g_attn_variant, tag, epoch);
++        attn_part_kernel<><<<dim3(kDf2Kv, kDf2MaxChunks), 128, 0, (cudaStream_t) stream>>>(q, kring, vring, kblk, vblk, anchor_pos, ring_slots, window, part, g_attn_variant, tag, epoch);
+         check("attn_part");
+     }
+-    attn_merge_kernel<<<kDf2Kv * 32, HD, 0, (cudaStream_t) stream>>>(part, static_cast<int8_t*>(xq), xd);
++    attn_merge_kernel<><<<kDf2Kv * 32, HD, 0, (cudaStream_t) stream>>>(part, static_cast<int8_t*>(xq), xd);
+     check("attn_merge");
++}
++
++#if !defined(__HIPCC__)
++void df2_attention_qwen4(const float* q, const float* kring, const float* vring, const float* kblk, const float* vblk,
++                        const int32_t* anchor_pos, int ring_slots, int window, float* part, void* xq, float* xd,
++                        void* stream, const int64_t* tag, const int32_t* epoch) {
++    constexpr int kv_heads = 2;
++    constexpr int groups_per_kv = 2;   // each CTA covers four of the eight query heads sharing this K/V head
++    constexpr int groups = kv_heads * groups_per_kv;
++    const auto cuda_stream = static_cast<cudaStream_t>(stream);
++    attn_part_kernel<kv_heads, groups_per_kv><<<dim3(groups, kDf2MaxChunks), 128, 0, cuda_stream>>>(
++        q, kring, vring, kblk, vblk, anchor_pos, ring_slots, window, part, 0, tag, epoch);
++    check("attn_part_qwen4");
++    attn_merge_kernel<groups><<<groups * 32, HD, 0, cuda_stream>>>(part, static_cast<int8_t*>(xq), xd);
++    check("attn_merge_qwen4");
+ }
++#endif
+ 
+ void df2_conv_rms_quant(const float* x, const float* dyn, int dyn_stride, const float* base, float* h, const float* gamma, float* xn, int rows, int H, int group,
+                         float eps, void* xq, float* xd, void* stream) {
+--- a/include/strata/kernels/dflash2.hpp
++++ b/include/strata/kernels/dflash2.hpp
+@@ -46,6 +46,11 @@
+ void df2_attention(const float* q, const float* kring, const float* vring, const float* kblk, const float* vblk, const int32_t* anchor_pos,
+                    int ring_slots, int window, float* part, void* xq, float* xd, void* stream, const int64_t* tag = nullptr, const int32_t* epoch = nullptr);
+ 
++/// Qwen4 CUDA drafter: 16 query heads over 2 K/V heads, with 128 elements per head.
++void df2_attention_qwen4(const float* q, const float* kring, const float* vring, const float* kblk, const float* vblk,
++                        const int32_t* anchor_pos, int ring_slots, int window, float* part, void* xq, float* xd,
++                        void* stream, const int64_t* tag, const int32_t* epoch);
++
+ /// The Q8 GEMM the drafter's matrices run on.  A weight matrix is TILED (see the layout note in dflash2.cu; df2_q8_tile makes it from GGUF Q8_0 blocks):
+ /// the int8 plane at `w` (n_out * n_in bytes) then the fp16 scale plane.  Activations are planar (df2_quant_rows and the fused quantizers below):
+ /// xq is int8 [col][n_in] (8 columns of n_in bytes), xd float [col][n_in / 32].  Up to 3 matrices that share the input run in one launch; y (matrix i)
+--- a/include/strata/core/dflash2.hpp
++++ b/include/strata/core/dflash2.hpp
+@@ -246,8 +246,8 @@
+         std::vector<std::shared_ptr<LogChunk>> chunks;    ///< the activation rows by position / 256 (copy on write: a stashed copy shares them)
+         bool logged(int64_t pos) const;
+         uint64_t bytes() const;
+-        void truncate(int64_t keep);                      ///< forget the rows of positions >= keep
+-        LogChunk& writable(size_t chunk);                 ///< the chunk, allocated or un-shared first
++        void truncate(int64_t keep, int hidden);                      ///< forget the rows of positions >= keep
++        LogChunk& writable(size_t chunk, int hidden);                 ///< the chunk, allocated or un-shared first
+     };
+     Lineage cur_;                                         ///< the lineage the ring belongs to
+     std::deque<Lineage> stash_;                           ///< parked lineages, newest last

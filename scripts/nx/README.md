@@ -5,6 +5,7 @@
 | Profile | Runtime | Pair |
 | --- | --- | --- |
 | `qwen4-nx-mtp` | Jetson Orin NX, Edge0 + Strata + ViT | Compact Qwen4-35B-A3B and its packed MTP sidecar |
+| `qwen4-nx-dflash2` | Jetson Orin NX, Edge0 + Strata + ViT | Compact Qwen4-35B-A3B and RadixArk DFlash2 |
 | `qwen35-dflash` | Pro5000, SGLang | Qwen3.5-35B-A3B FP8 and Modal DFlash |
 | `qwen4-dflash2` | Pro5000, SGLang | Qwen4-35B-A3B FP8 and RadixArk DFlash2 |
 | `qwen4-mtp` | Pro5000, Qwen4 vLLM image | Qwen4-35B-A3B FP8 and its built-in MTP |
@@ -19,7 +20,32 @@ python3 scripts/nx/speculative.py qwen4-nx-mtp --window 3 --check
 python3 scripts/nx/speculative.py qwen4-nx-mtp --window 3 --port 18096
 ```
 
-The default NX window is 2. Windows of 1, 2 and 3 are supported. Use `--no-spec` without `--window` to run the same model and vision path with drafting disabled. Each successful launch creates a `staging/spec-*` directory with the selected model registry and engine log. The engine reports offered and accepted drafts. In an NX smoke test, the same image request offered and accepted 24 and 15 draft tokens with MTP enabled, and offered zero with MTP disabled.
+The NX MTP default verifier window is 2. The installed engine accepts windows of 2 and 3. Use `--no-spec` without `--window` to run the model and vision path with drafting disabled. Each successful launch creates a `staging/spec-*` directory with the model registry and engine log. The engine reports offered and accepted drafts. In an NX MTP smoke test, the same image request offered 24 drafts and accepted 15, and offered zero with MTP disabled.
+
+### Local DFlash2 checkpoint
+
+Apply `patches/qwen4-dflash2-nx.patch` to the NX Strata engine source, build the `strata` target and install it as `build/strata-bbox-dflash2` under the NX root. The patch adds the Qwen4 drafter's CUDA attention geometry and sizes its convolution and rollback buffers from the pack geometry. Set `--nx-draft-checkpoint` to a compatible RadixArk-style DF2P v1 pack. To produce the smaller pack from the original safetensors and config, use the Strata terminal's `tools/dflash2_pack.py` with `--q4_0 --q4_0-selector`. Install the pack at `drafts/qwen4-radixark-dflash2.q4_0-selq4.pack` under the NX root or pass its path explicitly. The launcher uses the Qwen4 block-input tap and disables automatic MTP fallback.
+
+```sh
+python3 scripts/nx/speculative.py qwen4-nx-dflash2 --window 5 --check
+python3 scripts/nx/speculative.py qwen4-nx-dflash2 --window 5 --port 18096
+```
+
+`--nx-draft-vocab` takes an optional local subset of target token IDs as little-endian int32 values. The draft can only offer tokens from this subset. The target still verifies all offered tokens. For MTP, `--nx-draft-checkpoint` takes a native directory containing the packed dense and expert tensors.
+
+The NX smoke run used a 32,000-token subset, the Q4_0 selector pack and verifier window 5. Two image requests, with the colors exchanged between them, accepted 27 of 68 and 12 of 48 draft tokens. The engine detected that the image embeddings changed and reused zero visual-prefix tokens on the second request.
+
+### SSD conversation snapshots
+
+Add `--nx-kv-cache ssd` to either native profile. The engine keeps its active context in memory, parks one conversation in RAM and writes evicted snapshots asynchronously to the SSD. The default directory is `<nx-root>/kv-cache/<drafter>`, with a per-drafter 256 MiB cap and a 1 GiB disk reserve. `--nx-kv-cache-dir` selects a different filesystem and `--nx-kv-cache-mib` sets the cap. The engine matches token and image prefixes and uses model and engine fingerprints when reopening a snapshot after restart.
+
+```sh
+python3 scripts/nx/speculative.py qwen4-nx-mtp --no-spec --nx-kv-cache ssd --port 18096
+```
+
+Look for `spilled ... to the SSD tier` and `read ... back from the SSD tier` in the generated engine log. A RAM hit or a hit in the background writer is a different path. SSD snapshot support is opt-in while cold-versus-restored output parity is evaluated.
+
+In one NX text-only test with drafting disabled, the engine reopened a 138 MiB snapshot after restart, read it in 193 ms and reused 1,107 of 1,112 tokens. Client time to first content changed from 14.21 s on the initial request to 0.64 s after restart. The two short responses differed and the restored response reached its output limit before naming the room, so this is a cache-path timing sample with an output regression.
 
 ### NX runtime source
 
@@ -48,4 +74,4 @@ python3 scripts/nx/speculative.py qwen4-dflash2 --gpu 7 --port 18858 --check
 python3 scripts/nx/speculative.py qwen4-dflash2 --gpu 7 --port 18858
 ```
 
-The native Edge0 NX profile covers Qwen4 MTP. The other checkpoint pairs above were verified on the listed Pro5000 runtimes. Gemma bbox prompts should request `[ymin,xmin,ymax,xmax]`; convert valid boxes at the caller when its interface uses `xyxy`, and pass `null` through.
+The Qwen3.5 Modal DFlash and Gemma draft profiles use the listed server runtimes. NX Edge0 requires a separate matching target runtime for these checkpoint families. Gemma bbox prompts should request `[ymin,xmin,ymax,xmax]`; convert valid boxes at the caller when its interface uses `xyxy`, and pass `null` through.
