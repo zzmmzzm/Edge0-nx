@@ -1,0 +1,409 @@
+--- a/terminal/tools/vision/own/vit_gpu.cu
++++ b/terminal/tools/vision/own/vit_gpu.cu
+@@ -37,6 +37,7 @@
+ #define cudaMemset hipMemset
+ #define cudaGetLastError hipGetLastError
+ #define cudaDeviceSynchronize hipDeviceSynchronize
++#define cudaStream_t hipStream_t
+ #define cudaMemGetInfo hipMemGetInfo
+ #define cudaDataType_t hipDataType
+ #define cublasHandle_t hipblasHandle_t
+@@ -219,12 +220,12 @@
+ }
+ 
+ // launches the short-row kernel with the smallest block and loop that hold n scores (n <= 256 * 64)
+-static void softmax_rows(uint16_t* S, int n, int ld, int rows) {
+-    if (n <= 128) k_softmax_rows<64, 2><<<rows, 64>>>(S, n, ld);
+-    else if (n <= 512) k_softmax_rows<64, 8><<<rows, 64>>>(S, n, ld);
+-    else if (n <= 1024) k_softmax_rows<128, 8><<<rows, 128>>>(S, n, ld);
+-    else if (n <= 4096) k_softmax_rows<256, 16><<<rows, 256>>>(S, n, ld);
+-    else k_softmax_rows<256, 64><<<rows, 256>>>(S, n, ld);
++static void softmax_rows(uint16_t* S, int n, int ld, int rows, cudaStream_t stream) {
++    if (n <= 128) k_softmax_rows<64, 2><<<rows, 64, 0, stream>>>(S, n, ld);
++    else if (n <= 512) k_softmax_rows<64, 8><<<rows, 64, 0, stream>>>(S, n, ld);
++    else if (n <= 1024) k_softmax_rows<128, 8><<<rows, 128, 0, stream>>>(S, n, ld);
++    else if (n <= 4096) k_softmax_rows<256, 16><<<rows, 256, 0, stream>>>(S, n, ld);
++    else k_softmax_rows<256, 64><<<rows, 256, 0, stream>>>(S, n, ld);
+ }
+ 
+ // The same for a row too long to hold in registers (more than 16,384 patches: a picture of 4,096 image tokens or more): three passes over the row in memory.
+@@ -455,6 +456,20 @@
+     VitGeometry g;
+     int device = 0;
+     cublasHandle_t blas = nullptr;
++    cudaStream_t stream = nullptr;
++#if !defined(STRATA_VIT_HIP)
++    struct Graph {
++        int width, height;
++        cudaGraphExec_t exec;
++    };
++    std::vector<Graph> graphs;
++    bool use_graph = false;
++
++    void clear_graphs() {
++        for (const Graph& graph : graphs) (void) cudaGraphExecDestroy(graph.exec);
++        graphs.clear();
++    }
++#endif
+     std::vector<void*> allocs;      // every device allocation (weights and work buffers), freed in the destructor
+     size_t bytes = 0, work_bytes = 0;
+     std::vector<void*> work;        // the work buffers (a prefix of allocs is weights, the rest are these)
+@@ -671,7 +686,7 @@
+                                                                 sa, B, bt, ldb, sb, &beta, d_pv16, CUDA_R_16F, ldc, sc, batch, VIT_COMPUTE_32F, VIT_GEMM_DEFAULT);
+             if (s != CUBLAS_STATUS_SUCCESS) { err = "the batched BLAS product failed (status " + std::to_string((int) s) + ")"; return false; }
+             const size_t cnt = (size_t) n * ldc;
+-            k_widen16<<<blocks_for(cnt), 256>>>(d_pv16, cnt, (float*) C, (int) K_F16);
++            k_widen16<<<blocks_for(cnt), 256, 0, stream>>>(d_pv16, cnt, (float*) C, (int) K_F16);
+             return true;
+         }
+ #endif
+@@ -687,8 +702,15 @@
+ #if defined(STRATA_VIT_HIPBLASLT)
+         lt_close();
+ #endif
++#if !defined(STRATA_VIT_HIP)
++        if (stream) (void) cudaStreamSynchronize(stream);
++        clear_graphs();
++#endif
+         for (void* p : allocs) (void) cudaFree(p);
+         if (blas) cublasDestroy(blas);
++#if !defined(STRATA_VIT_HIP)
++        if (stream) (void) cudaStreamDestroy(stream);
++#endif
+     }
+     template <class T> bool alloc(T*& p, size_t n, std::string& err, bool weight) {
+         void* q = nullptr;
+@@ -780,7 +802,7 @@
+         const void* wp = w.p;
+         if (w.is_q8) {
+             const size_t n = (size_t) w.rows * (size_t) w.cols;
+-            k_dequant_q8_0_f16<<<blocks_for(n), 256>>>((const uint8_t*) w.p, d_q8_f16, n / 32);
++            k_dequant_q8_0_f16<<<blocks_for(n), 256, 0, stream>>>((const uint8_t*) w.p, d_q8_f16, n / 32);
+             const cudaError_t e = cudaGetLastError();
+             if (e != cudaSuccess) { err = std::string("the Q8_0 weight dequantization failed: ") + cudaGetErrorString(e); return false; }
+             wp = d_q8_f16;
+@@ -796,7 +818,7 @@
+                                                   kind_a, w.rows, VIT_COMPUTE_32F, VIT_GEMM_DEFAULT);
+             if (s != CUBLAS_STATUS_SUCCESS) { err = "the BLAS matrix product failed (status " + std::to_string((int) s) + ")"; return false; }
+             const size_t cnt = (size_t) M * w.rows;
+-            k_widen16<<<blocks_for(cnt), 256>>>(d_y16, cnt, (float*) y, kind_a == CUDA_R_16F ? (int) K_F16 : (int) K_BF16);
++            k_widen16<<<blocks_for(cnt), 256, 0, stream>>>(d_y16, cnt, (float*) y, kind_a == CUDA_R_16F ? (int) K_F16 : (int) K_BF16);
+             done = true;
+         }
+ #endif
+@@ -807,7 +829,7 @@
+         }
+         if (round_out && w.kind != K_F32) {   // the result as ggml's GPU path keeps it: 16 bits (its inputs are 16 bits here already)
+             const size_t n = (size_t) M * w.rows;
+-            k_round<<<blocks_for(n), 256>>>((float*) y, n, (int) w.kind);
++            k_round<<<blocks_for(n), 256, 0, stream>>>((float*) y, n, (int) w.kind);
+         }
+         return true;
+     }
+@@ -817,6 +839,9 @@
+     bool size_buffers(int patches, std::string& err) {
+         if (patches <= cap_patches) return true;
+         (void) cudaSetDevice(device);
++#if !defined(STRATA_VIT_HIP)
++        clear_graphs();
++#endif
+         // free the old work buffers and take new ones sized for this many patches
+         for (size_t i = allocs.size(); i > n_weight_allocs; --i) { (void) cudaFree(allocs[i - 1]); }
+         bytes -= work_bytes;
+@@ -957,6 +982,22 @@
+         if (se != cudaSuccess) { err = std::string("cannot use GPU ") + std::to_string(device) + ": " + cudaGetErrorString(se); return false; }
+     }
+     if (cublasCreate(&m.blas) != CUBLAS_STATUS_SUCCESS) { err = "cannot create the BLAS handle"; return false; }
++#if !defined(STRATA_VIT_HIP)
++    const char* graph_env = std::getenv("STRATA_VIT_CUDA_GRAPH");
++    m.use_graph = graph_env && std::atoi(graph_env) != 0 && !std::getenv("STRATA_VIT_PROF");
++    if (m.use_graph) {
++        // A fixed cuBLAS workspace avoids capture-time allocations and lives as long as its graph nodes.
++        constexpr size_t workspace_bytes = 4 * 1024 * 1024;
++        uint8_t* workspace = nullptr;
++        if (cudaStreamCreateWithFlags(&m.stream, cudaStreamNonBlocking) != cudaSuccess ||
++            cublasSetStream(m.blas, m.stream) != CUBLAS_STATUS_SUCCESS ||
++            !m.alloc(workspace, workspace_bytes, err, true) ||
++            cublasSetWorkspace(m.blas, workspace, workspace_bytes) != CUBLAS_STATUS_SUCCESS) {
++            if (err.empty()) err = "cannot prepare the vision CUDA Graph stream";
++            return false;
++        }
++    }
++#endif
+ #if defined(STRATA_VIT_HIPBLASLT)
+     m.lt_setup();
+ #endif
+@@ -1073,105 +1114,173 @@
+                 for (int ky = 0; ky < P; ++ky)
+                     std::memcpy(a + (size_t) c * P * P + (size_t) ky * P, &img.chw[c * plane + (size_t) (py * P + ky) * img.w + (size_t) px * P], (size_t) P * sizeof(float));
+         }
++#if !defined(STRATA_VIT_HIP)
++        if (m.stream) {
++            if (cudaMemcpyAsync(m.d_ctx, pm.data(), pm.size() * 4, cudaMemcpyHostToDevice, m.stream) != cudaSuccess ||
++                cudaStreamSynchronize(m.stream) != cudaSuccess) {
++                err = "GPU patch upload failed";
++                return false;
++            }
++        } else
++#endif
+         if (cudaMemcpy(m.d_ctx, pm.data(), pm.size() * 4, cudaMemcpyHostToDevice) != cudaSuccess) { err = "GPU copy failed"; return false; }
+     }
+     stage(0);
+-    // patch embedding (float32 GEMM), then bias + position
+-    DevW pw_w;
+-    pw_w.p = m.patch_w; pw_w.kind = K_F32; pw_w.rows = D; pw_w.cols = K0;
+-    if (!m.gemm(pw_w, m.d_ctx, N, m.d_x, CUDA_R_32F, err)) return false;
+-    k_patch_post<<<N, 256>>>(m.d_x, m.patch_b, m.pos, g.pos_grid, pw, ph, nbx, D);
+-    if (!sync_err("patch embedding")) return false;
+-    stage(1);
+-
+-    const float theta_scale = powf(g.rope_theta, -2.0f / (float) (HD / 2));
+-    const float kq_scale = 1.0f / sqrtf((float) HD);
+-    const int R = m.kRows;
+-    uint16_t* const a16 = m.d_a;
+-    for (const DevLayer& L : m.layers) {
+-        for (int r0 = 0; r0 < N; r0 += R) {      // the fused projection in chunks of rows (norm, product); q and k get their rotary, all three go to F16
+-            const int rows = std::min(R, N - r0);
+-            k_layernorm<<<rows, 256>>>(m.d_x + (size_t) r0 * D, L.ln1_w, L.ln1_b, g.eps, D, a16, (int) L.qkv.kind);
+-            if (!m.gemm(L.qkv, a16, rows, m.d_y, VitGpuImpl::dtype(L.qkv.kind), err)) return false;
+-            k_qkv_rope<<<rows, 256>>>(m.d_y, L.qkv_b, r0, nbx, H, HD, theta_scale, kq_scale, m.d_q16, m.d_k16, m.d_v16);
+-        }
+-        stage(2);
+-        // per chunk of queries: S = K Q^T (one batched product over the heads), softmax, O = V P (a head's matrix is a column slice of the [N][D] arrays:
+-        // leading dimension D, batch stride HD)
+-        const int Np = (int) m.padded((size_t) N);      // the score rows' leading dimension (see size_buffers)
+-        int QC = (int) std::max<size_t>(1, std::min<size_t>((size_t) N, m.sp_elems / ((size_t) H * Np)));
+-        const int qa = m.align_for((size_t) N);
+-        if (qa > 1 && QC < N && QC >= qa) QC -= QC % qa;
+-#if defined(STRATA_VIT_HIP)
+-        if (m.fa) {      // the fused attention, in launches of at most fa_units query x key x head triples (multiples of 64 queries)
+-            long long qf = std::max<long long>(kFaQ, m.fa_units / ((long long) N * H));
+-            qf = std::min<long long>((qf / kFaQ) * kFaQ, ((long long) N + kFaQ - 1) / kFaQ * kFaQ);
+-            const int NT = (HD + 15) / 16;
+-            for (int q0 = 0; q0 < N; q0 += (int) qf) {
+-                const int qc = (int) std::min<long long>(qf, N - q0);
+-                const dim3 grid((unsigned) ((qc + kFaQ - 1) / kFaQ), (unsigned) H);
+-                const double t0 = prof ? pclock() : 0.0;
+-                switch (NT) {
+-                    case 1: k_attn_fa_gfx11<1><<<grid, 128>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
+-                    case 2: k_attn_fa_gfx11<2><<<grid, 128>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
+-                    case 3: k_attn_fa_gfx11<3><<<grid, 128>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
+-                    case 4: k_attn_fa_gfx11<4><<<grid, 128>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
+-                    case 5: k_attn_fa_gfx11<5><<<grid, 128>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
+-                    default: k_attn_fa_gfx11<6><<<grid, 128>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++    const int M = N / 4;
++    auto forward = [&]() {
++        // patch embedding (float32 GEMM), then bias + position
++        DevW pw_w;
++        pw_w.p = m.patch_w; pw_w.kind = K_F32; pw_w.rows = D; pw_w.cols = K0;
++        if (!m.gemm(pw_w, m.d_ctx, N, m.d_x, CUDA_R_32F, err)) return false;
++        k_patch_post<<<N, 256, 0, m.stream>>>(m.d_x, m.patch_b, m.pos, g.pos_grid, pw, ph, nbx, D);
++        if (!sync_err("patch embedding")) return false;
++        stage(1);
++
++        const float theta_scale = powf(g.rope_theta, -2.0f / (float) (HD / 2));
++        const float kq_scale = 1.0f / sqrtf((float) HD);
++        const int R = m.kRows;
++        uint16_t* const a16 = m.d_a;
++        for (const DevLayer& L : m.layers) {
++            for (int r0 = 0; r0 < N; r0 += R) {      // the fused projection in chunks of rows (norm, product); q and k get their rotary, all three go to F16
++                const int rows = std::min(R, N - r0);
++                k_layernorm<<<rows, 256, 0, m.stream>>>(m.d_x + (size_t) r0 * D, L.ln1_w, L.ln1_b, g.eps, D, a16, (int) L.qkv.kind);
++                if (!m.gemm(L.qkv, a16, rows, m.d_y, VitGpuImpl::dtype(L.qkv.kind), err)) return false;
++                k_qkv_rope<<<rows, 256, 0, m.stream>>>(m.d_y, L.qkv_b, r0, nbx, H, HD, theta_scale, kq_scale, m.d_q16, m.d_k16, m.d_v16);
++            }
++            stage(2);
++            // per chunk of queries: S = K Q^T (one batched product over the heads), softmax, O = V P (a head's matrix is a column slice of the [N][D] arrays:
++            // leading dimension D, batch stride HD)
++            const int Np = (int) m.padded((size_t) N);      // the score rows' leading dimension (see size_buffers)
++            int QC = (int) std::max<size_t>(1, std::min<size_t>((size_t) N, m.sp_elems / ((size_t) H * Np)));
++            const int qa = m.align_for((size_t) N);
++            if (qa > 1 && QC < N && QC >= qa) QC -= QC % qa;
++    #if defined(STRATA_VIT_HIP)
++            if (m.fa) {      // the fused attention, in launches of at most fa_units query x key x head triples (multiples of 64 queries)
++                long long qf = std::max<long long>(kFaQ, m.fa_units / ((long long) N * H));
++                qf = std::min<long long>((qf / kFaQ) * kFaQ, ((long long) N + kFaQ - 1) / kFaQ * kFaQ);
++                const int NT = (HD + 15) / 16;
++                for (int q0 = 0; q0 < N; q0 += (int) qf) {
++                    const int qc = (int) std::min<long long>(qf, N - q0);
++                    const dim3 grid((unsigned) ((qc + kFaQ - 1) / kFaQ), (unsigned) H);
++                    const double t0 = prof ? pclock() : 0.0;
++                    switch (NT) {
++                        case 1: k_attn_fa_gfx11<1><<<grid, 128, 0, m.stream>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++                        case 2: k_attn_fa_gfx11<2><<<grid, 128, 0, m.stream>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++                        case 3: k_attn_fa_gfx11<3><<<grid, 128, 0, m.stream>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++                        case 4: k_attn_fa_gfx11<4><<<grid, 128, 0, m.stream>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++                        case 5: k_attn_fa_gfx11<5><<<grid, 128, 0, m.stream>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++                        default: k_attn_fa_gfx11<6><<<grid, 128, 0, m.stream>>>(m.d_q16, m.d_k16, m.d_v16, m.d_ctx, N, q0, qc, D, HD); break;
++                    }
++                    if (prof) {
++                        (void) cudaDeviceSynchronize();
++                        m.fa_longest_ms = std::max(m.fa_longest_ms, pclock() - t0);
++                    }
+                 }
+-                if (prof) {
+-                    (void) cudaDeviceSynchronize();
+-                    m.fa_longest_ms = std::max(m.fa_longest_ms, pclock() - t0);
++                if (!sync_err("the fused attention")) return false;
++            } else
++    #endif
++            for (int q0 = 0; q0 < N; q0 += QC) {
++                const int qc = std::min(QC, N - q0);
++                if (!m.bgemm(true, false, N, qc, HD, m.d_k16, CUDA_R_16F, D, HD, m.d_q16 + (size_t) q0 * D, CUDA_R_16F, D, HD, m.d_S, CUDA_R_16F, Np,
++                             (long long) qc * Np, H, err))
++                    return false;
++                stage(8);
++                if (N <= kSoftmaxThreads * kSoftmaxPer) softmax_rows(m.d_S, N, Np, H * qc, m.stream);
++                else k_softmax_rows_long<<<H * qc, kSoftmaxThreads, 0, m.stream>>>(m.d_S, N, Np);
++                stage(9);
++                if (!m.bgemm(false, false, HD, qc, N, m.d_v16, CUDA_R_16F, D, HD, m.d_S, CUDA_R_16F, Np, (long long) qc * Np, m.d_ctx + (size_t) q0 * D,
++                             CUDA_R_32F, D, HD, H, err))
++                    return false;
++            }
++            stage(3);
++            for (int r0 = 0; r0 < N; r0 += R) {      // the output projection in chunks: the context rows to the 16-bit input, the product, added to the residual
++                const int rows = std::min(R, N - r0);
++                k_cast<<<VitGpuImpl::blocks_for((size_t) rows * D), 256, 0, m.stream>>>(m.d_ctx + (size_t) r0 * D, (size_t) rows * D, a16, (int) L.o.kind);
++                if (!m.gemm(L.o, a16, rows, m.d_y, VitGpuImpl::dtype(L.o.kind), err)) return false;
++                k_add_bias_res<<<rows, 256, 0, m.stream>>>(m.d_x + (size_t) r0 * D, m.d_y, L.o_b, D);
++            }
++            stage(4);
++            for (int r0 = 0; r0 < N; r0 += R) {      // the feed-forward block in chunks: norm, up, GELU, down, added to the residual
++                const int rows = std::min(R, N - r0);
++                k_layernorm<<<rows, 256, 0, m.stream>>>(m.d_x + (size_t) r0 * D, L.ln2_w, L.ln2_b, g.eps, D, a16, (int) L.up.kind);
++                if (!m.gemm(L.up, a16, rows, m.d_y, VitGpuImpl::dtype(L.up.kind), err)) return false;
++                k_bias_gelu_cast<<<rows, 256, 0, m.stream>>>(m.d_y, L.up_b, F, m.d_f16, (int) L.down.kind);
++                if (!m.gemm(L.down, m.d_f16, rows, m.d_y, VitGpuImpl::dtype(L.down.kind), err)) return false;
++                k_add_bias_res<<<rows, 256, 0, m.stream>>>(m.d_x + (size_t) r0 * D, m.d_y, L.down_b, D);
++            }
++            stage(5);
++        }
++        if (!sync_err("the layers")) return false;
++        // post norm (into the merger's input kind), then the merger on 4-patch rows, in chunks
++        const int RM = std::max(1, R / 4);      // a chunk of RM merged rows is 4 * RM tokens: R rows of the 16-bit input
++        for (int r0 = 0; r0 < M; r0 += RM) {
++            const int rows = std::min(RM, M - r0);
++            k_layernorm<<<rows * 4, 256, 0, m.stream>>>(m.d_x + (size_t) r0 * 4 * D, m.post_w, m.post_b, g.eps, D, a16, (int) m.mm0.kind);
++            if (!m.gemm(m.mm0, a16, rows, m.d_y, VitGpuImpl::dtype(m.mm0.kind), err)) return false;
++            k_bias_gelu_cast<<<rows, 256, 0, m.stream>>>(m.d_y, m.mm0_b, g.merger_hidden, m.d_f16, (int) m.mm2.kind);
++            if (!m.gemm(m.mm2, m.d_f16, rows, m.d_out + (size_t) r0 * g.out_dim, VitGpuImpl::dtype(m.mm2.kind), err)) return false;
++            k_add_bias<<<rows, 256, 0, m.stream>>>(m.d_out + (size_t) r0 * g.out_dim, m.mm2_b, g.out_dim);
++        }
++        if (!sync_err("the projector")) return false;
++        stage(6);
++        return true;
++    };
++    bool launched = false;
++#if !defined(STRATA_VIT_HIP)
++    if (m.use_graph) {
++        auto found = std::find_if(m.graphs.begin(), m.graphs.end(), [&](const auto& graph) {
++            return graph.width == pw && graph.height == ph;
++        });
++        if (found == m.graphs.end()) {
++            cudaGraph_t capture = nullptr;
++            cudaGraphExec_t executable = nullptr;
++            const cudaError_t begin = cudaStreamBeginCapture(m.stream, cudaStreamCaptureModeThreadLocal);
++            cudaError_t status = begin;
++            if (begin == cudaSuccess) {
++                const bool recorded = forward();
++                status = cudaStreamEndCapture(m.stream, &capture);
++                if (recorded && status == cudaSuccess && capture)
++                    status = cudaGraphInstantiate(&executable, capture, 0);
++            }
++            if (capture) (void) cudaGraphDestroy(capture);
++            if (executable) {
++                constexpr size_t max_graphs = 8;
++                if (m.graphs.size() == max_graphs) {
++                    (void) cudaGraphExecDestroy(m.graphs.front().exec);
++                    m.graphs.erase(m.graphs.begin());
+                 }
++                m.graphs.push_back({pw, ph, executable});
++                found = m.graphs.end() - 1;
++                std::fprintf(stderr, "vit graph capture %dx%d\n", pw, ph);
++            } else {
++                std::fprintf(stderr, "vit graph fallback %dx%d: %s%s%s\n", pw, ph, cudaGetErrorString(status),
++                             err.empty() ? "" : ": ", err.c_str());
++                (void) cudaGetLastError();
++                err.clear();
+             }
+-            if (!sync_err("the fused attention")) return false;
+-        } else
+-#endif
+-        for (int q0 = 0; q0 < N; q0 += QC) {
+-            const int qc = std::min(QC, N - q0);
+-            if (!m.bgemm(true, false, N, qc, HD, m.d_k16, CUDA_R_16F, D, HD, m.d_q16 + (size_t) q0 * D, CUDA_R_16F, D, HD, m.d_S, CUDA_R_16F, Np,
+-                         (long long) qc * Np, H, err))
+-                return false;
+-            stage(8);
+-            if (N <= kSoftmaxThreads * kSoftmaxPer) softmax_rows(m.d_S, N, Np, H * qc);
+-            else k_softmax_rows_long<<<H * qc, kSoftmaxThreads>>>(m.d_S, N, Np);
+-            stage(9);
+-            if (!m.bgemm(false, false, HD, qc, N, m.d_v16, CUDA_R_16F, D, HD, m.d_S, CUDA_R_16F, Np, (long long) qc * Np, m.d_ctx + (size_t) q0 * D,
+-                         CUDA_R_32F, D, HD, H, err))
++        }
++        if (found != m.graphs.end()) {
++            const cudaError_t status = cudaGraphLaunch(found->exec, m.stream);
++            if (status != cudaSuccess) {
++                err = std::string("vision graph launch: ") + cudaGetErrorString(status);
+                 return false;
++            }
++            std::fprintf(stderr, "vit graph replay %dx%d\n", pw, ph);
++            launched = true;
+         }
+-        stage(3);
+-        for (int r0 = 0; r0 < N; r0 += R) {      // the output projection in chunks: the context rows to the 16-bit input, the product, added to the residual
+-            const int rows = std::min(R, N - r0);
+-            k_cast<<<VitGpuImpl::blocks_for((size_t) rows * D), 256>>>(m.d_ctx + (size_t) r0 * D, (size_t) rows * D, a16, (int) L.o.kind);
+-            if (!m.gemm(L.o, a16, rows, m.d_y, VitGpuImpl::dtype(L.o.kind), err)) return false;
+-            k_add_bias_res<<<rows, 256>>>(m.d_x + (size_t) r0 * D, m.d_y, L.o_b, D);
+-        }
+-        stage(4);
+-        for (int r0 = 0; r0 < N; r0 += R) {      // the feed-forward block in chunks: norm, up, GELU, down, added to the residual
+-            const int rows = std::min(R, N - r0);
+-            k_layernorm<<<rows, 256>>>(m.d_x + (size_t) r0 * D, L.ln2_w, L.ln2_b, g.eps, D, a16, (int) L.up.kind);
+-            if (!m.gemm(L.up, a16, rows, m.d_y, VitGpuImpl::dtype(L.up.kind), err)) return false;
+-            k_bias_gelu_cast<<<rows, 256>>>(m.d_y, L.up_b, F, m.d_f16, (int) L.down.kind);
+-            if (!m.gemm(L.down, m.d_f16, rows, m.d_y, VitGpuImpl::dtype(L.down.kind), err)) return false;
+-            k_add_bias_res<<<rows, 256>>>(m.d_x + (size_t) r0 * D, m.d_y, L.down_b, D);
+-        }
+-        stage(5);
+-    }
+-    if (!sync_err("the layers")) return false;
+-    // post norm (into the merger's input kind), then the merger on 4-patch rows, in chunks
+-    const int M = N / 4, RM = std::max(1, R / 4);      // a chunk of RM merged rows is 4 * RM tokens: R rows of the 16-bit input
+-    for (int r0 = 0; r0 < M; r0 += RM) {
+-        const int rows = std::min(RM, M - r0);
+-        k_layernorm<<<rows * 4, 256>>>(m.d_x + (size_t) r0 * 4 * D, m.post_w, m.post_b, g.eps, D, a16, (int) m.mm0.kind);
+-        if (!m.gemm(m.mm0, a16, rows, m.d_y, VitGpuImpl::dtype(m.mm0.kind), err)) return false;
+-        k_bias_gelu_cast<<<rows, 256>>>(m.d_y, m.mm0_b, g.merger_hidden, m.d_f16, (int) m.mm2.kind);
+-        if (!m.gemm(m.mm2, m.d_f16, rows, m.d_out + (size_t) r0 * g.out_dim, VitGpuImpl::dtype(m.mm2.kind), err)) return false;
+-        k_add_bias<<<rows, 256>>>(m.d_out + (size_t) r0 * g.out_dim, m.mm2_b, g.out_dim);
+     }
+-    if (!sync_err("the projector")) return false;
+-    stage(6);
++#endif
++    if (!launched && !forward()) return false;
+     rows.resize((size_t) M * g.out_dim);
++#if !defined(STRATA_VIT_HIP)
++    if (m.stream) {
++        if (cudaMemcpyAsync(rows.data(), m.d_out, rows.size() * 4, cudaMemcpyDeviceToHost, m.stream) != cudaSuccess ||
++            cudaStreamSynchronize(m.stream) != cudaSuccess) {
++            err = "GPU projector download failed";
++            return false;
++        }
++    } else
++#endif
+     if (cudaMemcpy(rows.data(), m.d_out, rows.size() * 4, cudaMemcpyDeviceToHost) != cudaSuccess) { err = std::string("GPU copy failed: ") + cudaGetErrorString(cudaGetLastError()); return false; }
+     stage(7);
+     if (prof)
+--- a/terminal/tools/vision/CMakeLists.txt
++++ b/terminal/tools/vision/CMakeLists.txt
+@@ -16,7 +16,7 @@
+ cmake_minimum_required(VERSION 3.21)
+ set(CMAKE_OSX_DEPLOYMENT_TARGET "15.0" CACHE STRING "the oldest macOS the binaries run on")
+ project(strata_vision C CXX)
+-include(${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/cmake/strata_symbols.cmake)   # -DSTRATA_KEEP_SYMBOLS=ON: host debug information, same machine code
++include(${CMAKE_CURRENT_SOURCE_DIR}/../../engine/cmake/strata_symbols.cmake)   # -DSTRATA_KEEP_SYMBOLS=ON: host debug information, same machine code
+ 
+ if(DEFINED CACHE{GGML_CCACHE})
+   option(GGML_CCACHE "ggml: use ccache if available" ON)

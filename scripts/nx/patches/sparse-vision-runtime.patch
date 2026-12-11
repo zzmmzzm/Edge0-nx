@@ -1,0 +1,190 @@
+--- a/engine/src/program/generate.cpp
++++ b/engine/src/program/generate.cpp
+@@ -13639,6 +13639,10 @@
+             std::fprintf(stderr, "strata serve: the penalty-history allocation failed\n");
+             return 1;
+         }
++#ifdef STRATA_QWEN4_PREROUTER
++        strata::core::Qwen4Prerouter qwen4_prerouter;
++        const char* q4_heads = std::getenv("EDGE0_QWEN4_PREROUTER");
++#endif
+         strata::core::Verifier ver;
+         strata::core::VerifyHits vh;
+         vh.d_res = thits.d_res;
+@@ -13967,6 +13971,21 @@
+         if (use_df2) ver.set_taps(df2.tap_layers(), o.draft_tap_block);
+         if (batch_df2) ver.set_batch_taps(true);
+ #endif
++#ifdef STRATA_QWEN4_PREROUTER
++        if (q4_heads) {
++            if (K != 4 || g.n_layers != 40 || g.n_expert != 256 || g.n_embd != 2048 ||
++                srcp != &src || !stages.empty() || multi_gpu || pipe || o.batch > 0 ||
++                peer.valid() || remote_opt || use_mtp || use_df2 || o.suffix_draft > 0) {
++                std::fprintf(stderr, "qwen4 prerouter: requires single-GPU direct-read Top-4 with drafting off\n");
++                return 2;
++            }
++            if (!qwen4_prerouter.load(q4_heads, std::getenv("EDGE0_QWEN4_PREROUTER_MODE"), src, err)) {
++                std::fprintf(stderr, "qwen4 prerouter: %s\n", err.c_str());
++                return 2;
++            }
++            ver.set_qwen4_prerouter(&qwen4_prerouter);
++        }
++#endif
+         peer_autonomous_guard(peer, host_res, g.n_layers, g.n_expert);
+         if (peer.valid()) ver.set_peer(&peer, 0);
+         if (!ver.init(wt, g, ss, vh, native_head.loaded() || prefill_head_alias_bound ? &native_head : nullptr,
+@@ -19636,7 +19655,7 @@
+                 if (!geni) {
+                     for (int64_t c = 0; c < cells; ++c) put(c, c, c, c);
+                 } else {
+-                    struct Img { int64_t n, nx, ny; size_t off; };
++                    struct Img { int64_t n, nx, ny; size_t off; std::vector<int32_t> positions; };
+                     std::vector<Img> imgs;
+                     img_rows.clear();
+                     std::FILE* f = std::fopen(emb_path.c_str(), "rb");
+@@ -19645,16 +19664,31 @@
+                         int32_t hdr[5];
+                         const size_t got = std::fread(hdr, sizeof(int32_t), 5, f);
+                         if (got == 0) break;
+-                        if (got != 5 || hdr[0] != 0x31455653 || hdr[1] < 1 || hdr[2] < 1 || hdr[3] < 1 ||
+-                            (int64_t) hdr[2] * hdr[3] != hdr[1] || hdr[4] != (int32_t) g.n_embd) {
++                        if (got != 5) { ve = "short embeddings header"; break; }
++                        const bool sparse = hdr[0] == 0x32455653;  // SVE2 adds original raster indices before the rows.
++                        const int64_t raster = (int64_t) hdr[2] * hdr[3];
++                        if ((!sparse && hdr[0] != 0x31455653) || hdr[1] < 1 || hdr[2] < 1 || hdr[3] < 1 ||
++                            (sparse ? (raster < hdr[1] || hdr[1] > n || std::max(hdr[2], hdr[3]) > o.max_context)
++                                    : raster != hdr[1]) || hdr[4] != (int32_t) g.n_embd) {
+                             ve = "bad embeddings file (expected strata-vision records of width " +
+                                  std::to_string((long long) g.n_embd) + ")";
+                             break;
+                         }
++                        std::vector<int32_t> positions;
++                        if (sparse) {
++                            positions.resize((size_t)hdr[1]);
++                            if (std::fread(positions.data(), sizeof(int32_t), positions.size(), f) != positions.size() ||
++                                positions.front() < 0 || positions.back() >= raster ||
++                                !std::is_sorted(positions.begin(), positions.end()) ||
++                                std::adjacent_find(positions.begin(), positions.end()) != positions.end()) {
++                                ve = "bad sparse vision raster indices";
++                                break;
++                            }
++                        }
+                         const size_t off = img_rows.size(), cnt = (size_t) hdr[1] * (size_t) hdr[4];
+                         img_rows.resize(off + cnt);
+                         if (std::fread(img_rows.data() + off, sizeof(float), cnt, f) != cnt) { ve = "short embeddings file"; break; }
+-                        imgs.push_back({hdr[1], hdr[2], hdr[3], off});
++                        imgs.push_back({hdr[1], hdr[2], hdr[3], off, std::move(positions)});
+                     }
+                     if (f) std::fclose(f);
+                     int64_t p = 0, i = 0;
+@@ -19670,6 +19704,8 @@
+                                 h = fnv1a(&req_img_keys[k - 1], sizeof(uint64_t), h);
+                             else
+                                 h = fnv1a(img_rows.data() + im.off, (size_t) im.n * (size_t) g.n_embd * sizeof(float), h);
++                            if (!im.positions.empty())
++                                h = fnv1a(im.positions.data(), im.positions.size() * sizeof(int32_t), h);
+                             req_imgs.push_back({i, h});
+                         }
+                         for (int64_t j = 0; j < im.n && ve.empty(); ++j)
+@@ -19677,7 +19713,8 @@
+                                 ve = "image " + std::to_string(k) + " has " + std::to_string((long long) im.n) +
+                                      " rows but fewer <|image_pad|> tokens";
+                         for (int64_t j = 0; j < im.n && ve.empty(); ++j) {
+-                            const int64_t y = j / im.nx, x = j % im.nx;
++                            const int64_t raster_index = im.positions.empty() ? j : im.positions[(size_t)j];
++                            const int64_t y = raster_index / im.nx, x = raster_index % im.nx;
+                             put(i + j, p, p + y, p + x);
+                             row_ptr[(size_t) (i + j)] = img_rows.data() + im.off + (size_t) j * (size_t) g.n_embd;
+                         }
+@@ -24469,6 +24506,9 @@
+                 admit_slot = -1;
+             }
+             if (drive.routing != nullptr) std::fflush(drive.routing);   // the routing trace survives a crash and is watchable mid-session
++#ifdef STRATA_QWEN4_PREROUTER
++            if (q4_heads) qwen4_prerouter.end_request();
++#endif
+             // "12288 of 98179" when cancelled mid-read (#471), the rate from what was read
+             char read_txt[64];
+             if (cancelled)
+--- a/terminal/serve/server.py
++++ b/terminal/serve/server.py
+@@ -6126,6 +6126,7 @@
+             # run on the GPU at the same time - an encode during a running request left that request stuck at
+             # "reading the prompt" with CPU and GPU busy, for good (reproduced).  So encoding takes its turn in the
+             # same FIFO as the requests.
++        sparse_records = None
+         with (self._turn(cancel) if images else contextlib.nullcontext()), \
+                 (self.vision.batch() if images and hasattr(self.vision, "batch") else contextlib.nullcontext()):
+             if images:
+@@ -6136,6 +6137,16 @@
+                     vision_started = time.monotonic() if vision_bench else None
+                     encoded = (self.vision.encode_all(images, cancel) if hasattr(self.vision, "encode_all")
+                                else [self.vision.encode(src) for src in images])
++                    sparse_budget = int(os.environ.get("EDGE0_BBOX_VISION_TILES", "0")) if self.family == "qwen4" else 0
++                    if sparse_budget > 0:
++                        from serve.visual_tiles import select_tiles
++                        selected = [select_tiles(path, sparse_budget) for path, _ in encoded]
++                        sparse_records = [record for record, _ in selected]
++                        original_count = sum(count for _, count in encoded)
++                        encoded = [(path, count) for (path, _), (_, count) in zip(encoded, selected)]
++                        if vision_bench:
++                            print(f"[edge0 vision tiles] source={original_count} kept={sum(count for _, count in encoded)}",
++                                  flush=True)
+                     if vision_started is not None:
+                         print(f"[edge0 vision benchmark] tokens={sum(count for _, count in encoded)} "
+                               f"encode_ms={(time.monotonic() - vision_started) * 1000:.2f}", flush=True)
+@@ -6209,13 +6220,20 @@
+                 # The request's images in one file for GENI (~10 MB a picture), written once nothing above refuses the
+                 # request: one refused after it (the engine starting, no room) left it in the vision directory for good,
+                 # one more for every retry of a 503.  run() deletes it; drop_embeddings() if run() never starts.
+-                combined = combined_embeddings_path(self.vision.dir, sum(Path(p).stat().st_size for p, _ in encoded))
++                length = (sum(len(record) for record in sparse_records) if sparse_records is not None
++                          else sum(Path(p).stat().st_size for p, _ in encoded))
++                combined = combined_embeddings_path(self.vision.dir, length)
+                 self.embeddings.path = combined             # first, so a half-written one is found as well
+                 # #2228: each picture's key is its normalized bytes' hash (the encoder's file name), so the engine's
+                 # conversation cache matches a picture by what it is, not by its embedding floats: a picture encoded again
+                 # (an encoder restart, the cache's eviction) with other bits still matches its checkpoints
+                 self.embeddings.keys = [Path(p).stem[:16] for p, _ in encoded]
+-                write_temporary(combined, [p for p, _ in encoded])
++                if sparse_records is None:
++                    write_temporary(combined, [p for p, _ in encoded])
++                else:
++                    with combined.open("wb") as stream:
++                        for record in sparse_records:
++                            stream.write(record)
+         auto_prefix = False
+         inkling_shared_ok = str((getattr(self.engine, "info", None) or {}).get("shared_prefix")) == "1"
+         if (req is not None and "strata_prefix" not in req and self.inkling and not had_images and
+@@ -6271,8 +6289,17 @@
+             if not isinstance(v, int) or isinstance(v, bool) or v < (0 if k == "message" else 1):
+                 raise ValueError(f"strata_prefix.{k}: a whole number ({'0' if k == 'message' else '1'} or more)")
+         if has_images:
+-            print("[strata] strata_prefix ignored: the request has images", flush=True)
+-            return {}
++            count = spec.get("messages", 0)
++            text_only = (
++                os.environ.get("EDGE0_BBOX_TEXT_PREFIX") == "1"
++                and self.family == "qwen4"
++                and 0 < count < len(messages)
++                and all(m.get("role") in ("system", "developer")
++                        and isinstance(m.get("content"), str) for m in messages[:count])
++            )
++            if not text_only:
++                print("[strata] strata_prefix ignored: the request has images", flush=True)
++                return {}
+         what = ",".join(f"{k}={v}" for k, v in spec.items())
+ 
+         def lcp(a, b):
+@@ -6328,6 +6355,11 @@
+             print(f"[strata] strata_prefix {what} ignored: it leaves no usable prefix of the {len(ids)}-token prompt "
+                   f"(common start {n})", flush=True)
+             return {}
++        if has_images:
++            image_pad = self.tok.encode(IMAGE_PAD, parse_special=True)[0]
++            vision_start = self.tok.encode(VISION_START, parse_special=True)[0]
++            if image_pad in ids[:n] or vision_start in ids[:n]:
++                return {}
+         return {"tokens": n}
+ 
+     def drop_embeddings(self) -> None:

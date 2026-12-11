@@ -1,0 +1,280 @@
+--- a/engine/src/prefill/prefill.cpp
++++ b/engine/src/prefill/prefill.cpp
+@@ -1570,6 +1570,40 @@
+     bool borrowed = false, borrow_spill = false;
+     cudaStream_t cs = nullptr, copy = nullptr;
+     Gemm gemm;
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++    struct GraphSlot {
++        cudaGraphExec_t executable = nullptr;
++        bool seen = false, unsupported = false;
++    };
++    struct GraphShape {
++        int64_t rows;
++        std::vector<GraphSlot> slots;
++    };
++    enum GraphSegment { GdnGraph, RouterGraph, SharedGraph, GraphSegments };
++    std::vector<GraphShape> prompt_graphs;
++    const void* graph_state = nullptr;
++
++    static void free_graphs(GraphShape& shape) {
++        for (const GraphSlot& slot : shape.slots)
++            if (slot.executable) (void) cudaGraphExecDestroy(slot.executable);
++    }
++
++    void clear_prompt_graphs() {
++        for (GraphShape& shape : prompt_graphs) free_graphs(shape);
++        prompt_graphs.clear();
++    }
++
++    GraphShape& prompt_graph_shape(int64_t rows) {
++        for (GraphShape& shape : prompt_graphs)
++            if (shape.rows == rows) return shape;
++        constexpr size_t max_shapes = 8;
++        if (prompt_graphs.size() == max_shapes) {
++            free_graphs(prompt_graphs.front());
++            prompt_graphs.erase(prompt_graphs.begin());
++        }
++        return prompt_graphs.emplace_back(GraphShape{rows, std::vector<GraphSlot>((size_t)g->n_layers * GraphSegments)});
++    }
++#endif
+     std::vector<void*> owned;
+     // chunk buffers
+     float *emb = nullptr, *R = nullptr, *xn = nullptr, *lo = nullptr, *gated = nullptr, *inj = nullptr;
+@@ -1863,6 +1897,9 @@
+     if (impl_->copy) cudaStreamSynchronize(impl_->copy);
+     if (impl_->kv_copy) cudaStreamSynchronize(impl_->kv_copy);
+     if (impl_->ple_copy) (void) cudaStreamSynchronize(impl_->ple_copy);
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++    impl_->clear_prompt_graphs();
++#endif
+     for (int i = 0; i < RING_MAX; ++i) {
+         if (impl_->copied[i]) cudaEventDestroy(impl_->copied[i]);
+         if (impl_->used[i]) cudaEventDestroy(impl_->used[i]);
+@@ -4293,6 +4330,26 @@
+     core::SessionState& ss = *m.ss;
+     const auto t_start = Clock::now();
+     const int64_t LB = stage_lb_, LE = stage_le_;
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++    static const bool want_prompt_graphs = [] {
++        const char* value = std::getenv("STRATA_PREFILL_CUDA_GRAPH");
++        return value && std::atoi(value) != 0 && !std::getenv("STRATA_PREFILL_TIMING");
++    }();
++    const bool use_prompt_graphs = want_prompt_graphs && LB == 0 && LE == g.n_layers &&
++                                   !m.pp && ss.gdn_state;
++    if (use_prompt_graphs && m.graph_state != ss.gdn_state) {
++        m.clear_prompt_graphs();
++        m.graph_state = ss.gdn_state;
++    }
++    struct GraphLog {
++        int captures = 0, replays = 0, fallbacks = 0;
++        ~GraphLog() {
++            if (captures) std::fprintf(stderr, "prefill graph capture %d GPU segments\n", captures);
++            if (replays) std::fprintf(stderr, "prefill graph replay %d GPU segments\n", replays);
++            if (fallbacks) std::fprintf(stderr, "prefill graph fallback %d GPU segments\n", fallbacks);
++        }
++    } graph_log;
++#endif
+     // STRATA_KVA: the approximate-prefix plan of this run, if it qualifies (a cold read of one long prompt, one
+     // stage, no capture).  Positions [0, kva_frontier) are approximated in the layers at and after the split.
+     const KvaConfig& kva = kva_config();
+@@ -5169,6 +5226,49 @@
+ #endif
+             core::progress_at("reading the prompt (batched): layer", l, p0);   // #251: a stall names layer and chunk
+             const core::LayerView v(*m.wt, l);
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++            auto gpu_segment = [&](Impl::GraphSegment kind, const auto& enqueue) {
++                // The prompt does a host routing readback and expert file IO between GPU segments.
++                // Cache the pure segments by token count and layer, leaving the host handoffs in place.
++                if (!use_prompt_graphs || T > 512 || kva_run
++#ifdef STRATA_WITH_LOOP
++                    || loop_on
++#endif
++                ) return enqueue();
++                auto& shape = m.prompt_graph_shape(T);
++                auto& slot = shape.slots[(size_t)l * Impl::GraphSegments + kind];
++                if (slot.unsupported || !std::exchange(slot.seen, true)) return enqueue();
++                if (!slot.executable) {
++                    cudaGraph_t graph = nullptr;
++                    auto status = cudaStreamBeginCapture(m.cs, cudaStreamCaptureModeThreadLocal);
++                    if (status == cudaSuccess) {
++                        const bool recorded = enqueue();
++                        status = cudaStreamEndCapture(m.cs, &graph);
++                        if (recorded && status == cudaSuccess && graph)
++                            status = cudaGraphInstantiate(&slot.executable, graph, 0);
++                    }
++                    if (graph) (void) cudaGraphDestroy(graph);
++                    if (!slot.executable) {
++                        slot.unsupported = true;
++                        if (!graph_log.fallbacks)
++                            std::fprintf(stderr, "strata prefill: GPU segment capture at layer %lld: %s\n",
++                                         (long long)l, err.empty() ? cudaGetErrorString(status) : err.c_str());
++                        ++graph_log.fallbacks;
++                        (void) cudaGetLastError();
++                        err.clear();
++                        return enqueue();
++                    }
++                    ++graph_log.captures;
++                }
++                const auto status = cudaGraphLaunch(slot.executable, m.cs);
++                if (status != cudaSuccess) {
++                    err = std::string("prefill GPU graph launch: ") + cudaGetErrorString(status);
++                    return false;
++                }
++                ++graph_log.replays;
++                return true;
++            };
++#endif
+             // STRATA_KVA: `kva_layer` means this layer's output has no consumer left for this chunk, so only its
+             // state advances; `kva_subst` means the block input itself is replayed from a capture (oracle mode).
+ #ifdef STRATA_WITH_LOOP
+@@ -5393,58 +5493,66 @@
+                     float* state = ss.gdn_state + (size_t) (gdn_index - ss.gdn_ord0) * gdn_floats;
+ #endif
+                     float* conv = state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
+-                    if (!native_proj(m.gemm, wqkv, m.mixed_h, m.qkv, T, v.name("attn_qkv.weight"), err)) return false;
++                    auto gdn = [&]() {
++                        if (!native_proj(m.gemm, wqkv, m.mixed_h, m.qkv, T, v.name("attn_qkv.weight"), err)) return false;
+ #ifdef STRATA_WITH_LOOP
+-                    if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.qkv, (int) C, pass, l, strata::kernels::LoopTarget::kGdnQkv, (int) T, m.cs);
++                        if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.qkv, (int) C, pass, l, strata::kernels::LoopTarget::kGdnQkv, (int) T, m.cs);
+ #endif
+-                    // KVA: the gate projection feeds only the output normalization, which a state-only layer skips
+-                    // (STRATA_KVA_GDN_NORM=1 keeps the full recurrence as the A/B control for the state-only one)
+-                    static const bool kva_gdn_norm = [] {
+-                        const char* v = std::getenv("STRATA_KVA_GDN_NORM");
+-                        return v != nullptr && std::atoi(v) != 0;
+-                    }();
+-                    if ((!kva_state_only || kva_gdn_norm) &&
+-                        !native_proj(m.gemm, wg, m.mixed_h, m.z, T, v.name("attn_gate.weight"), err)) return false;
++                        // KVA: the gate projection feeds only the output normalization, which a state-only layer skips
++                        // (STRATA_KVA_GDN_NORM=1 keeps the full recurrence as the A/B control for the state-only one)
++                        static const bool kva_gdn_norm = [] {
++                            const char* v = std::getenv("STRATA_KVA_GDN_NORM");
++                            return v != nullptr && std::atoi(v) != 0;
++                        }();
++                        if ((!kva_state_only || kva_gdn_norm) &&
++                            !native_proj(m.gemm, wg, m.mixed_h, m.z, T, v.name("attn_gate.weight"), err)) return false;
+ #ifdef STRATA_WITH_LOOP
+-                    if (loop_on && (!kva_state_only || kva_gdn_norm))
+-                        strata::kernels::loop_lora_add(m.mixed, (int) N, m.z, (int) ZV, pass, l, strata::kernels::LoopTarget::kGdnZ, (int) T, m.cs);
++                        if (loop_on && (!kva_state_only || kva_gdn_norm))
++                            strata::kernels::loop_lora_add(m.mixed, (int) N, m.z, (int) ZV, pass, l, strata::kernels::LoopTarget::kGdnZ, (int) T, m.cs);
+ #endif
+-                    if (!bf16_proj(m.gemm, wa, m.mixed_bf, m.ab, T, v.name("ssm_alpha.weight"), err, 2 * HV, m.mixed_bf_lo)) return false;
++                        if (!bf16_proj(m.gemm, wa, m.mixed_bf, m.ab, T, v.name("ssm_alpha.weight"), err, 2 * HV, m.mixed_bf_lo)) return false;
+ #ifdef STRATA_WITH_LOOP
+-                    if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.ab, (int) (2 * HV), pass, l, strata::kernels::LoopTarget::kGdnA, (int) T, m.cs);
++                        if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.ab, (int) (2 * HV), pass, l, strata::kernels::LoopTarget::kGdnA, (int) T, m.cs);
+ #endif
+-                    if (!bf16_proj(m.gemm, wb, m.mixed_bf, m.ab + HV, T, v.name("ssm_beta.weight"), err, 2 * HV, m.mixed_bf_lo)) return false;
++                        if (!bf16_proj(m.gemm, wb, m.mixed_bf, m.ab + HV, T, v.name("ssm_beta.weight"), err, 2 * HV, m.mixed_bf_lo)) return false;
+ #ifdef STRATA_WITH_LOOP
+-                    if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.ab + HV, (int) (2 * HV), pass, l, strata::kernels::LoopTarget::kGdnB, (int) T, m.cs);
++                        if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.ab + HV, (int) (2 * HV), pass, l, strata::kernels::LoopTarget::kGdnB, (int) T, m.cs);
+ #endif
+-                    pt.mark(kPfGdnConv, cs);   // "gdn" is the projections in; the rest on their own lines
+-                    gdn_gates(m.ab, (const float*) wdt->data, (const float*) wsa->data, m.gate, m.beta, T, m.cs);
+-                    const int64_t ld_y = pf_pad() && T >= std::max<int64_t>(pf_switch_min_t(), 64) ? ZV + ZV_PAD : 0;
+-                    bool fused_gdn = false;
++                        pt.mark(kPfGdnConv, cs);   // "gdn" is the projections in; the rest on their own lines
++                        gdn_gates(m.ab, (const float*) wdt->data, (const float*) wsa->data, m.gate, m.beta, T, m.cs);
++                        const int64_t ld_y = pf_pad() && T >= std::max<int64_t>(pf_switch_min_t(), 64) ? ZV + ZV_PAD : 0;
++                        bool fused_gdn = false;
+ #if defined(STRATA_USE_HIP)
+-                    // gfx12, STRATA_GDN_CHUNKED=1: conv and recurrence together, the conv output as FP16 (their time then shows in "gdn conv+gates")
+-                    if (!kva_state_only)
+-                        fused_gdn = gdn_conv_recurrence_fused(conv, m.qkv, (const float*) wc->data, m.hbuf, state, m.gate, m.beta, m.z,
+-                                                              (const float*) wnm->data, EPS, EPS, m.y, m.y_h, T, m.cs, ld_y);
+-#endif
+-                    if (!fused_gdn) gdn_conv(conv, m.qkv, (const float*) wc->data, m.hbuf, T, EPS, m.cs);
+-                    pt.mark(kPfGdnRec, cs);
+-                    if (fused_gdn) {
+-                    } else if (kva_state_only && !kva_gdn_norm)   // KVA: the recurrence without the output normalization
+-                        gdn_recurrence_state_only(state, m.hbuf, m.gate, m.beta, m.y, T, m.cs);
+-                    else
+-                        gdn_recurrence(state, m.hbuf, m.gate, m.beta, m.z, (const float*) wnm->data, EPS, m.y, m.y_h, T, m.cs,
+-                                       ld_y);
+-                    pt.mark(kPfGdnOut, cs);
++                        // gfx12, STRATA_GDN_CHUNKED=1: conv and recurrence together, the conv output as FP16 (their time then shows in "gdn conv+gates")
++                        if (!kva_state_only)
++                            fused_gdn = gdn_conv_recurrence_fused(conv, m.qkv, (const float*) wc->data, m.hbuf, state, m.gate, m.beta, m.z,
++                                                                  (const float*) wnm->data, EPS, EPS, m.y, m.y_h, T, m.cs, ld_y);
++#endif
++                        if (!fused_gdn) gdn_conv(conv, m.qkv, (const float*) wc->data, m.hbuf, T, EPS, m.cs);
++                        pt.mark(kPfGdnRec, cs);
++                        if (fused_gdn) {
++                        } else if (kva_state_only && !kva_gdn_norm)   // KVA: the recurrence without the output normalization
++                            gdn_recurrence_state_only(state, m.hbuf, m.gate, m.beta, m.y, T, m.cs);
++                        else
++                            gdn_recurrence(state, m.hbuf, m.gate, m.beta, m.z, (const float*) wnm->data, EPS, m.y, m.y_h, T, m.cs,
++                                           ld_y);
++                        pt.mark(kPfGdnOut, cs);
+ #ifdef STRATA_WITH_LOOP
+-                    if (!kva_state_only) {   // KVA: the out projection feeds only the residual write and the MoE half
++                        if (!kva_state_only) {   // KVA: the out projection feeds only the residual write and the MoE half
+ #else
+-                    if (!kva_state_only)   // KVA: the out projection feeds only the residual write and the MoE half
++                        if (!kva_state_only)   // KVA: the out projection feeds only the residual write and the MoE half
+ #endif
+-                        if (!native_proj(m.gemm, wo, m.y_h, m.bo, T, v.name("ssm_out.weight"), err, 0, ld_y)) return false;
++                            if (!native_proj(m.gemm, wo, m.y_h, m.bo, T, v.name("ssm_out.weight"), err, 0, ld_y)) return false;
+ #ifdef STRATA_WITH_LOOP
+-                        if (loop_on) strata::kernels::loop_lora_add_f16(m.y_h, (int) (ld_y ? ld_y : ZV), m.bo, (int) N, pass, l, strata::kernels::LoopTarget::kGdnOut, (int) T, m.cs);
+-                    }
++                            if (loop_on) strata::kernels::loop_lora_add_f16(m.y_h, (int) (ld_y ? ld_y : ZV), m.bo, (int) N, pass, l, strata::kernels::LoopTarget::kGdnOut, (int) T, m.cs);
++                        }
++#endif
++                        return true;
++                    };
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++                    if (!gpu_segment(Impl::GdnGraph, gdn)) return false;
++#else
++                    if (!gdn()) return false;
+ #endif
+                     ++gdn_index;
+                     if (kva_state_only) {
+@@ -5843,11 +5951,19 @@
+                                           *wsd = need(v, "ffn_down_shexp.weight", err);
+                     if (!wr || !wgi || !wsg || !wsu || !wsd) return false;
+                     pt.mark(kPfRouter, cs);
+-                    if (!bf16_proj(m.gemm, wr, m.mixed_bf, m.logits, T, v.name("ffn_gate_inp.weight"), err, 0, m.mixed_bf_lo)) return false;
++                    auto route_experts = [&]() {
++                        if (!bf16_proj(m.gemm, wr, m.mixed_bf, m.logits, T, v.name("ffn_gate_inp.weight"), err, 0, m.mixed_bf_lo)) return false;
+ #ifdef STRATA_WITH_LOOP
+-                    if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.logits, (int) m.g->n_expert, pass, l, strata::kernels::LoopTarget::kMoeGate, (int) T, m.cs);
++                        if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.logits, (int) m.g->n_expert, pass, l, strata::kernels::LoopTarget::kMoeGate, (int) T, m.cs);
++#endif
++                        route(m.logits, m.ids, m.w, T, m.g->n_expert, m.cs);
++                        return true;
++                    };
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++                    if (!gpu_segment(Impl::RouterGraph, route_experts)) return false;
++#else
++                    if (!route_experts()) return false;
+ #endif
+-                    route(m.logits, m.ids, m.w, T, m.g->n_expert, m.cs);
+                     // RESEARCH HOOK (141-research, opt-in, never on by default): STRATA_DBG_FEAT=<file> dumps, per MoE layer and chunk,
+                     // the routed ids + weights (and for the layers in STRATA_DBG_FEAT_LAYERS the router-input hidden state, bf16);
+                     // STRATA_DBG_ROUTE_OVERRIDE=<file> replaces the routing of the layers listed in that file with the file's ids + weights.
+@@ -5909,7 +6025,7 @@
+                         }
+                     }
+                     // the shared expert and its scalar gate
+-                    auto shared_expert = [&]() -> bool {
++                    auto enqueue_shared_expert = [&]() -> bool {
+                         if (!native_proj(m.gemm, wsg, m.mixed_h, m.sgate, T, v.name("ffn_gate_shexp.weight"), err)) return false;
+ #ifdef STRATA_WITH_LOOP
+                         if (loop_on) strata::kernels::loop_lora_add(m.mixed, (int) N, m.sgate, kFF, pass, l, strata::kernels::LoopTarget::kShGate, (int) T, m.cs);
+@@ -5928,6 +6044,11 @@
+                         if (m.mixed_bf_lo) m.gemm.bf16(m.mixed_bf_lo, (const uint16_t*) wgi->data, m.sg, T, 1, N, 0, 1.0f);
+                         return true;
+                     };
++#if defined(CUDART_VERSION) && !defined(STRATA_USE_HIP) && !defined(__HIPCC__) && !defined(STRATA_GPU_METAL)
++                    auto shared_expert = [&] { return gpu_segment(Impl::SharedGraph, enqueue_shared_expert); };
++#else
++                    auto& shared_expert = enqueue_shared_expert;
++#endif
+                     // Only the router needs to finish before readback. Queue the shared expert afterwards
+                     // so it can overlap CPU grouping and the routed-only path's initial expert uploads.
+                     const bool defer_shared = !stream_all && stream_ahead_enabled();
