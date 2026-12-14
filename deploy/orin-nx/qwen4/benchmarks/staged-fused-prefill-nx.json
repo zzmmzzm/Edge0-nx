@@ -1,0 +1,47 @@
+{
+  "arms": {
+    "legacy": {
+      "requests": 48,
+      "boxes": 31,
+      "targets": 32,
+      "iou50": 28,
+      "iou75": 26,
+      "empty": 5,
+      "motions": 16,
+      "e2e_p50_s": 4.638260000000001,
+      "e2e_p95_s": 7.19697,
+      "vision_p50_ms": 157.485,
+      "prefill_p50_ms": 3416.5,
+      "decode_p50_ms": 1010.5,
+      "decode_p50_tok_s": 18.251827329853697
+    },
+    "staged-fused": {
+      "requests": 48,
+      "boxes": 31,
+      "targets": 32,
+      "iou50": 30,
+      "iou75": 29,
+      "empty": 5,
+      "motions": 16,
+      "e2e_p50_s": 3.2346000000000004,
+      "e2e_p95_s": 5.75676,
+      "vision_p50_ms": 157.485,
+      "prefill_p50_ms": 2065.5,
+      "decode_p50_ms": 964.5,
+      "decode_p50_tok_s": 18.475849121010413
+    }
+  },
+  "paired": {
+    "e2e_delta_p50_s": -1.3801100000000002,
+    "prefill_delta_p50_ms": -1340.0,
+    "faster_cases": 43,
+    "identical_raw": 2,
+    "motion_status_transitions": {
+      "null -> null": 3,
+      "null -> invalid": 2,
+      "invalid -> invalid": 8,
+      "invalid -> box": 1,
+      "invalid -> null": 2
+    }
+  }
+}

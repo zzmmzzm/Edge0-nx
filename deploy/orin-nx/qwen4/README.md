@@ -26,6 +26,36 @@ deploy/orin-nx/qwen4/serve.sh
 [Unsloth Qwen4 GGUF](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF)
 [Strata v0.2.27](https://github.com/Niko1221/Strata/releases/tag/v0.2.27)
 
+## 可选的分段融合预填充
+
+常规构建完成后，可另外构建基于 Strata 0.1.79 的 SM87 CUDA 后端。此步骤需要 CMake 3.24 或更新版本。融合后端使用同一套 AeroEdge 权重、direct PLE、Top-4 路由、Edge0 网关和视觉编码器。
+
+```bash
+deploy/orin-nx/qwen4/build-fused.sh
+EDGE0_QWEN4_NX_PREFILL=staged-fused deploy/orin-nx/qwen4/serve.sh
+```
+
+常驻 bbox 服务使用同一开关。在 `~/.config/edge0-nx-qwen4/server.env` 加入 `EDGE0_QWEN4_NX_PREFILL=staged-fused` 后重启用户服务。引擎日志的 `staged fused entry` 会显示实际选择的路径。
+
+对于已在 `~/edge0-qwen4-nx` 安装了原生 MTP/DFlash2 部署的设备，`speculative.py` 支持原有启动参数和 `--nx-prefill staged-fused`。将本次构建的 `build-fused/strata` 安装为该部署的 `build/strata-bbox-fused` 即可复用既有 Edge0 启动器、视觉投影器和草稿模型。融合配置的 SSD 会话快照使用独立命名空间。
+
+```bash
+python3 deploy/orin-nx/qwen4/speculative.py qwen4-nx-dflash2 --nx-prefill staged-fused --nx-kv-cache ssd --port 18096
+```
+
+同一台 NX 上用同一套 448 px 权重、图像和提示词跑了 48 条配对请求，包含 32 条有标注的定位和 16 条纯运动请求。测速关闭推测解码与前缀复用。该结果来自 AeroEdge 的 448 px 条件答案前缀配置。
+
+| 指标 | 原 AeroEdge | 融合预填充 |
+| --- | ---: | ---: |
+| 语言预填充 P50 | 3.42 秒 | 2.07 秒 |
+| 端到端 P50 / P95 | 4.64 / 7.20 秒 | 3.23 / 5.76 秒 |
+| 有目标合法单框 | 31/32 | 31/32 |
+| IoU ≥ 0.50 / IoU ≥ 0.75 | 28/32 / 26/32 | 30/32 / 29/32 |
+| 正确空框 | 5/16 | 5/16 |
+| 纯运动请求误框 | 0/16 | 1/16 |
+
+融合版是显式选项。MTP、DFlash2 和 SSD 快照恢复在板上另外完成验证。见[配对统计](benchmarks/staged-fused-prefill-nx.json)及[上游版本](https://github.com/Niko1221/Strata/releases/tag/v0.2.30)。
+
 ## 单图定位
 
 服务默认监听 `127.0.0.1:18096`，可通过 `EDGE0_QWEN4_NX_PORT` 调整。

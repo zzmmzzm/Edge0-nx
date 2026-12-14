@@ -1,0 +1,25 @@
+--- a/include/strata/core/geometries/q4_lite.hpp
++++ b/include/strata/core/geometries/q4_lite.hpp
+@@ -16,7 +16,7 @@
+     g.ssm_value_dim = g.ssm_state_size * g.ssm_v_heads;
+     g.hc_lr = 256;
+     g.n_expert = 256;
+-    g.n_expert_used = 8;
++    g.n_expert_used = 4;
+     g.n_ff = 512;
+     g.n_ff_shexp = 512;
+     // Qwen4-35B-A3B ships its single MTP layer inside the model file as blk.40 (nextn_predict_layers=1).
+--- a/src/program/generate.cpp
++++ b/src/program/generate.cpp
+@@ -6131,6 +6131,11 @@
+                     std::fprintf(stderr, "strata generate: %s\n", gerr.c_str());
+                     return 1;
+                 }
++                if (g.n_layers == 40 && g.n_embd == 2048 && g.n_expert == 256 &&
++                    K == 8 && strata::core::kCompiledGeometry.n_expert_used == 4) {
++                    K = g.n_expert_used = 4;
++                    std::fprintf(stderr, "Qwen4 ablation: Top-4 exact routing\n");
++                }
+                 const std::string mismatch = strata::core::compiled_geometry_mismatch(g);
+                 if (!mismatch.empty()) {
+                     std::fprintf(stderr, "strata generate: %s: %s\n", o.native_preset.c_str(), mismatch.c_str());
